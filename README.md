@@ -41,7 +41,7 @@ The areas in the sidebar, each with its own sub-pages:
 | **Command Centre** | Your daily overview — weather, news, tasks, journal, learning, memory, latest release |
 | **Chat** | Talk, build, create — the full agent, all 6 modes, fleet + model pickers |
 | **Planner** | Tasks, journal, learning |
-| **Library** | Courses, generated assets, documents — with folders, packs planned with Ava, and downloads ready for your game engine or a store |
+| **Library** | Courses, generated assets, documents — with folders, packs planned with Ava, and downloads ready for your game engine or a store. Ava sees all of it from every mode, names what she makes, and renames anything you ask |
 | **Health & Nutrition** | Exercise and recipe catalogues, ready-made plans you place session by session, your plan calendar and past plans, and Ava herself |
 | **Creative Studio** | Logos, icons, images, video and voiceovers, plus 2D work made in GIMP and 3D models built in Blender on your machine (brief first, every step saved), and brand kits linked to your projects — images, video and voice on your own Qwen key; logos, icons, GIMP, Blender and background removal on your machine, free |
 | **Profile** | What Ava knows about you — your training, eating, courses and projects, each line exactly as she sees it, with a switch to keep any of them to its own room; your name, picture and body basics |
