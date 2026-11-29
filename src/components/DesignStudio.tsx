@@ -913,9 +913,11 @@ export function DesignStudio() {
     // resolves it directly the moment the clip lands — see the note below on
     // why nothing here may wait on a ref.
     designRequestId?: string,
+    // The name Ava gave it, for the Library. Absent = derived from the prompt.
+    name?: string,
   ): Promise<VideoOutcome> => {
     return new Promise<VideoOutcome>((resolve) => {
-      const title = (prompt.trim().split(/\s+/).slice(0, 6).join(' ') || 'Video').slice(0, 60);
+      const title = name || (prompt.trim().split(/\s+/).slice(0, 6).join(' ') || 'Video').slice(0, 60);
       // NO gallery save in here any more.
       //
       // The save and the tool reply both used to hang off this ref, which is
@@ -946,9 +948,9 @@ export function DesignStudio() {
   // ── Image lane wiring (mirror of runVideoGeneration) — free-form Qwen-Image
   // via the sidecar with NO reference armature and matte:false (a hero / banner
   // keeps its background; it isn't cut out like an icon). Auto-saves on success.
-  const runImageGeneration = (prompt: string, size: string): Promise<{ ok: boolean; dataUrl?: string; error?: string; model?: string }> => {
+  const runImageGeneration = (prompt: string, size: string, name?: string): Promise<{ ok: boolean; dataUrl?: string; error?: string; model?: string }> => {
     return new Promise((resolve) => {
-      const title = (prompt.trim().split(/\s+/).slice(0, 6).join(' ') || 'Image').slice(0, 60);
+      const title = name || (prompt.trim().split(/\s+/).slice(0, 6).join(' ') || 'Image').slice(0, 60);
       lastImageTitleRef.current = title;
       imageResolverRef.current = (r) => {
         if (r.ok && r.dataUrl) saveToLibrary(r.dataUrl, title, undefined, r.model); // lands in creative/images/
@@ -983,9 +985,11 @@ export function DesignStudio() {
     // The design tool call this read answers, when there is one. The sidecar
     // resolves it directly — see the note below.
     designRequestId?: string,
+    // The name Ava gave it, for the Library. Absent = derived from the script.
+    name?: string,
   ): Promise<{ ok: boolean; url?: string; error?: string }> => {
     return new Promise((resolve) => {
-      const title = (script.trim().split(/\s+/).slice(0, 6).join(' ') || 'Voiceover').slice(0, 60);
+      const title = name || (script.trim().split(/\s+/).slice(0, 6).join(' ') || 'Voiceover').slice(0, 60);
       // NO Library save here. This ref is read AFTER the stage has updated, so
       // when it is gone the read plays and is silently never saved — the same
       // shape that lost a clip in the extension. The save now happens in the
@@ -1138,6 +1142,8 @@ export function DesignStudio() {
         return;
       }
       if (m.command === 'generate_icon') {
+        // The name Ava suggested for it (29 Nov 2026); without one, the old derived name.
+        const name = typeof args.name === 'string' && args.name.trim() ? args.name.replace(/\s+/g, ' ').trim().slice(0, 80) : undefined;
         const resolved = resolveShape(String(args.shape ?? ''));
         if (!resolved) { reply(false, undefined, `No shape matches "${String(args.shape ?? '')}".`); return; }
         const artDir = typeof args.art_direction === 'string' ? args.art_direction.trim() : '';
@@ -1149,11 +1155,19 @@ export function DesignStudio() {
         setView('icon'); setShapeId(resolved.id); if (matArg) setMaterialId(matArg.id);
         setColor(col); if (typeof args.size === 'number') setGenSize(args.size);
         const out = await runGeneration(resolved, look, col);
-        if (out.ok) reply(true, { label: resolved.label, material: artDir ? 'custom-direction' : mat.label });
+        if (out.ok && out.dataUrl) {
+          // Saved to the Library straight away, as the extension does and as
+          // every other lane here does (29 Nov 2026).
+          const title = name || `${resolved.label}-${mat.label}`.toLowerCase().replace(/\s+/g, '-');
+          saveToLibrary(out.dataUrl, title, 'icon', out.model);
+          reply(true, { label: resolved.label, material: artDir ? 'custom-direction' : mat.label, title });
+        } else if (out.ok) reply(true, { label: resolved.label, material: artDir ? 'custom-direction' : mat.label });
         else reply(false, undefined, out.error || 'Generation failed.');
         return;
       }
       if (m.command === 'generate_set') {
+        // The name Ava suggested for it (29 Nov 2026); without one, the old derived name.
+        const name = typeof args.name === 'string' && args.name.trim() ? args.name.replace(/\s+/g, ' ').trim().slice(0, 80) : undefined;
         const list = Array.isArray(args.shapes) ? (args.shapes as unknown[]).map(String) : [];
         const artDir = typeof args.art_direction === 'string' ? args.art_direction.trim() : '';
         const matArg = MATERIALS.find((x) => x.id === args.material);
@@ -1167,7 +1181,7 @@ export function DesignStudio() {
           if (!resolved) { failed.push(s); continue; }
           setShapeId(resolved.id);
           const out = await runGeneration(resolved, look, col);
-          if (out.ok && out.dataUrl) { made++; saveToLibrary(out.dataUrl, `${resolved.label}-${mat.label}`.toLowerCase().replace(/\s+/g, '-'), 'icon', out.model); }
+          if (out.ok && out.dataUrl) { made++; saveToLibrary(out.dataUrl, name ? `${name} — ${resolved.label}` : `${resolved.label}-${mat.label}`.toLowerCase().replace(/\s+/g, '-'), 'icon', out.model); }
           else failed.push(resolved.label);
         }
         reply(true, { made, failed });
@@ -1190,6 +1204,8 @@ export function DesignStudio() {
         return;
       }
       if (m.command === 'generate_video') {
+        // The name Ava suggested for it (29 Nov 2026); without one, the old derived name.
+        const name = typeof args.name === 'string' && args.name.trim() ? args.name.replace(/\s+/g, ' ').trim().slice(0, 80) : undefined;
         const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
         if (!prompt) { reply(false, undefined, 'A prompt is required to generate a video.'); return; }
         setView('video');
@@ -1206,7 +1222,7 @@ export function DesignStudio() {
           : videoResolution;
         setVideoResolution(resArg);
         const wanRes = resArg === '1080p' ? '1080P' : '720P'; // route: '480P' | '720P' | '1080P'
-        const out = await runVideoGeneration(prompt, dur, wanRes, m.requestId);
+        const out = await runVideoGeneration(prompt, dur, wanRes, m.requestId, name);
         // The sidecar has already answered this request; a second reply is a
         // harmless no-op there, and it covers the paths that never reach it.
         if (out.ok) reply(true, { duration: Number(dur) });
@@ -1214,17 +1230,21 @@ export function DesignStudio() {
         return;
       }
       if (m.command === 'generate_image') {
+        // The name Ava suggested for it (29 Nov 2026); without one, the old derived name.
+        const name = typeof args.name === 'string' && args.name.trim() ? args.name.replace(/\s+/g, ' ').trim().slice(0, 80) : undefined;
         const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
         if (!prompt) { reply(false, undefined, 'A prompt is required to generate an image.'); return; }
         setView('image');
         const size = typeof args.size === 'string' && /^\d+\*\d+$/.test(args.size) ? args.size : imageSize;
         setImageSize(size);
-        const out = await runImageGeneration(prompt, size);
+        const out = await runImageGeneration(prompt, size, name);
         if (out.ok) reply(true, { size });
         else reply(false, undefined, out.error || 'Image generation failed.');
         return;
       }
       if (m.command === 'generate_voice') {
+        // The name Ava suggested for it (29 Nov 2026); without one, the old derived name.
+        const name = typeof args.name === 'string' && args.name.trim() ? args.name.replace(/\s+/g, ' ').trim().slice(0, 80) : undefined;
         const script = typeof args.script === 'string' ? args.script.trim() : (typeof args.text === 'string' ? args.text.trim() : '');
         if (!script) { reply(false, undefined, 'A script is required to generate a voiceover.'); return; }
         setView('voice');
@@ -1238,7 +1258,7 @@ export function DesignStudio() {
         // things never steer one control at once.
         const rate = typeof args.speech_rate === 'number' ? args.speech_rate : voiceSpeechRate(voiceSpeed);
         const vol = typeof args.volume === 'number' ? args.volume : voiceVolume(voiceLoudness);
-        const out = await runVoiceGeneration(script, voice, language, rate, vol, m.requestId);
+        const out = await runVoiceGeneration(script, voice, language, rate, vol, m.requestId, name);
         if (out.ok) reply(true, { voice });
         else reply(false, undefined, out.error || 'Voice generation failed.');
         return;
