@@ -3489,8 +3489,13 @@ async function handleMessage(data) {
   const plansContext = !inRoom && (currentMode === 'work' || currentMode === 'plan')
     ? await core.assignedPlansContext(globalThis.__avaProjectRoot).catch(() => undefined)
     : undefined;
+  // The open project's open tasks, read fresh each turn (30 Nov 2026): she
+  // asks to tick a step when the work shows it is done. Code and Plan.
+  const tasksContext = !inRoom && (currentMode === 'work' || currentMode === 'plan')
+    ? await core.openTasksContext(taskManager).catch(() => undefined)
+    : undefined;
   const basePrefixFn = inRoom ? null : talk ? getWorkTalkPrefix : MODE_PREFIX_FN[currentMode];
-  const modePrefixFn = basePrefixFn && plansContext ? (text) => basePrefixFn(text, plansContext) : basePrefixFn;
+  const modePrefixFn = basePrefixFn && (plansContext || tasksContext) ? (text) => basePrefixFn(text, plansContext, tasksContext) : basePrefixFn;
 
   /**
    * What is open in the document workspace, if anything.

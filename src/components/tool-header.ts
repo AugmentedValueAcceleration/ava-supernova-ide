@@ -100,6 +100,9 @@ export function getToolHeader(name: string, args: Record<string, unknown> | stri
     case 'todo_write':
       return { verb: 'Update todos', target: '' };
     case 'task_manage':
+      // Ticking asks first (30 Nov 2026): the card names what it marks done.
+      if (a.action === 'complete_step') return { verb: 'Mark step complete', target: truncate(String(a.step ?? ''), 80) };
+      if (a.action === 'complete') return { verb: 'Mark task complete', target: truncate(String(a.title ?? a.task_id ?? ''), 80) };
       return { verb: 'Task', target: truncate((a.action as string) || '', 80) };
     case 'apply_plan':
       return { verb: 'Apply plan', target: '' };
