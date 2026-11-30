@@ -200,6 +200,8 @@ const {
   listOpenAICompatibleModels,
   TaskManager,
   migrateGlobalTasksToSubfolder,
+  runTaskOp,
+  taskManagerFor,
   JournalManager,
   CheckpointManager,
   HistoryManager,
@@ -305,6 +307,11 @@ if (process.env.AVA_ONESHOT === '1' || process.argv.includes('--oneshot')) {
     if (job.cmd === 'merge_account_folders') {
       const report = await mergeAccountFolders(AVA_HOME, { preferredAccount: job.preferredAccount || undefined });
       out({ ok: true, report });
+    } else if (job.cmd === 'tasks') {
+      // A task screen's write with no chat sidecar running (no key yet): the
+      // same core operation the sidecar runs, so tasks never need a key.
+      const args = job.args || {};
+      out({ ok: true, result: await runTaskOp(taskManagerFor(AVA_HOME, args.projectRoot), String(job.op || ''), args) });
     } else if (job.cmd === 'test_provider_key') {
       const result = await testProviderKey(String(job.provider || ''), String(job.apiKey || ''));
       out({ ok: true, result });
@@ -725,6 +732,8 @@ let journalManager = null;
 // "Not initialized" error.
 let initInFlight = false;
 let taskManager = null;
+/** Stops the task-file watch that tells the screens to refresh. */
+let stopTaskWatch = null;
 let currentAbort = null;
 let currentMode = 'work';
 
@@ -2491,6 +2500,11 @@ async function handleInit(data) {
     // panel's open-folder button has a clean target; migrate any legacy file.
     migrateGlobalTasksToSubfolder(AVA_HOME);
     taskManager = new TaskManager({ globalDir: join(AVA_HOME, 'tasks'), projectRoot: cwd });
+    // Every task screen refreshes when the task files change on disk — Ava's
+    // writes, the screens' own, the extension's (30 Nov 2026). The sidebar
+    // used to miss a task Ava created until it was reopened.
+    if (stopTaskWatch) stopTaskWatch();
+    stopTaskWatch = taskManager.watch(() => emit({ event: 'tasks_changed' }));
 
     // Project indexer
     let projectIndexer = null;
@@ -4630,6 +4644,20 @@ rl.on('line', async (line) => {
     // The project's decision records, for the Plans tab. Read on demand rather
     // than pushed, because they change when a plan is approved or when the
     // user edits a file by hand — and the folder is theirs to edit.
+    // A task screen's read or write (30 Nov 2026): one core operation on the
+    // shared task files, under the lock. The screens used to write the files
+    // themselves. Answers with tasks_result for the same requestId.
+    case 'tasks':
+      (async () => {
+        try {
+          const args = data.args || {};
+          const result = await runTaskOp(taskManagerFor(AVA_HOME, args.projectRoot), String(data.op || ''), args);
+          emit({ event: 'tasks_result', requestId: data.requestId, ok: true, result });
+        } catch (err) {
+          emit({ event: 'tasks_result', requestId: data.requestId, ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+      })();
+      break;
     case 'list_decisions':
       core.listPlanRecords(globalThis.__avaProjectRoot)
         .then((records) => emit({ event: 'decisions_list', records }))

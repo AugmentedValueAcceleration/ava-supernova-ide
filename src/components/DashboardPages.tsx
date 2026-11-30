@@ -95,7 +95,7 @@ import { CoursePath } from './CoursePath';
 import { Progression } from './Progression';
 import { readLocalLearning, setActiveCourse, deleteCourse } from '../lib/learning-store';
 import IdeTasksPanel, { IdeTasksSpine, type SessionTaskUI, type AvaCompletedTaskUI, type TodayTaskUI, type PlanRecordUI, type CreateTaskInput as TaskCreateInput, type UpdateTaskInput as TaskUpdateInput } from './IdeTasksPanel';
-import { readLocalTasks, createLocalTask, toggleLocalTask, toggleLocalSubtask, updateLocalTask, archiveLocalTask, tasksFolderPath } from '../lib/task-store';
+import { readLocalTasks, createLocalTask, toggleLocalTask, toggleLocalSubtask, updateLocalTask, archiveLocalTask, tasksFolderPath, onTasksChanged, openProjectName } from '../lib/task-store';
 import { startTaskReminderScheduler } from '../lib/task-reminders';
 import { IdeTaskSuggestCard } from './IdeTaskSuggestCard';
 import { PlanApprovalCard } from './PlanApprovalCard';
@@ -3373,6 +3373,7 @@ export function AvaChatPage() {
         reminderLead: t.reminderLead,
         subtasks: t.subtasks,
         context: t.context as TodayTaskUI['context'],
+        ...(t.projectId ? { projectName: t.project } : {}),
       }));
       setAllTasks(mapped);
       // Today = in-progress OR due today and not done (mirrors @ava/core getTodayTasks).
@@ -3383,6 +3384,24 @@ export function AvaChatPage() {
   useEffect(() => { if (tasksPanelOpen) fetchUserTasks(); }, [tasksPanelOpen, fetchUserTasks]);
   // Preload on mount too — the collapsed spine shows a live active-count.
   useEffect(() => { fetchUserTasks(); }, [fetchUserTasks]);
+  // When the task files change on disk — Ava adding one, the extension, the
+  // Tasks page (the sidecar watches them) — every task view re-reads, this
+  // panel included (30 Nov 2026). It used to miss Ava's task_manage writes.
+  useEffect(() => onTasksChanged(() => {
+    try { window.dispatchEvent(new CustomEvent('ava-tasks-changed')); } catch { /* non-DOM */ }
+  }), []);
+  // Another project opened: its tasks, and its name on the Project / Personal
+  // switch. Every task view re-reads on the same signal.
+  useEffect(() => {
+    const onFolder = () => { try { window.dispatchEvent(new CustomEvent('ava-tasks-changed')); } catch { /* non-DOM */ } };
+    window.addEventListener('ava-folder-changed', onFolder);
+    return () => window.removeEventListener('ava-folder-changed', onFolder);
+  }, []);
+  useEffect(() => {
+    const onChanged = () => { void fetchUserTasks(); };
+    window.addEventListener('ava-tasks-changed', onChanged);
+    return () => window.removeEventListener('ava-tasks-changed', onChanged);
+  }, [fetchUserTasks]);
   // Task reminders fire app-wide while the window is open (permission-gated).
   useEffect(() => startTaskReminderScheduler(), []);
 
@@ -3398,7 +3417,9 @@ export function AvaChatPage() {
 
   const handleCreateTask = useCallback(async (task: TaskCreateInput) => {
     try {
-      await createLocalTask(task);
+      // On the list the panel is showing: the open project's or the personal one.
+      const { scope, ...input } = task;
+      await createLocalTask(input, { personal: scope === 'personal' });
       fetchUserTasks();
       // The Planner reads the same store; tell it to re-read rather than
       // leave it showing a snapshot taken before this write.
@@ -7925,7 +7946,26 @@ export function TasksPage() {
   // readLocalTasks(), which is what the CLI, the extension and Ava herself
   // write to, so a task Ava created appeared in that panel and could never
   // appear here. Tasks added here were invisible to her for the same reason.
-  const [tasks, setTasks] = useState<any[]>([]);
+  const [storeTasks, setTasks] = useState<any[]>([]);
+  // Everything / Project / Personal (30 Nov 2026, his call), as in the
+  // extension's Tasks page. A new task goes on the list showing — the
+  // personal one when it is Everything. Only with a project open.
+  const projectName = openProjectName();
+  const [sideChoice, setSideChoice] = useState<'all' | 'project' | 'personal'>(() => {
+    try {
+      const v = localStorage.getItem('ava-planner-side');
+      return v === 'project' || v === 'personal' ? v : 'all';
+    } catch { return 'all'; }
+  });
+  const side = projectName ? sideChoice : 'all';
+  const chooseSide = (s: 'all' | 'project' | 'personal') => {
+    setSideChoice(s);
+    try { localStorage.setItem('ava-planner-side', s); } catch { /* a convenience */ }
+  };
+  const tasks = useMemo(
+    () => side === 'all' ? storeTasks : storeTasks.filter((x: any) => (side === 'project') === !!x.projectId),
+    [storeTasks, side],
+  );
   // True until the first disk read lands. Without it the page paints "no
   // tasks yet" for a frame and then fills in, which reads as an empty board
   // rather than one that has not been read — the same class of lie the
@@ -7946,6 +7986,7 @@ export function TasksPage() {
         due_date: e.dueDate,
         category: e.category || 'general',
         subtasks: e.subtasks,
+        projectId: e.projectId,
       })));
     } catch (err) {
       console.error('[tasks] could not read the shared task store', err);
@@ -8049,7 +8090,8 @@ export function TasksPage() {
         priority: formPriority as 'low' | 'medium' | 'high',
         due_date: formDueDate || undefined,
         category: formCategory,
-      });
+      // On the list showing; the personal one when it is Everything.
+      }, { personal: side !== 'project' });
       await loadTasks();
       announceChanged();
       resetForm();
@@ -8271,6 +8313,26 @@ export function TasksPage() {
             </button>
           ))}
         </div>
+
+        {projectName && (
+          <div style={{ display: 'flex', gap: 2, alignSelf: 'flex-start', padding: 2, borderRadius: 6, border: '1px solid rgba(49,34,68,0.6)', marginBottom: 10 }}>
+            {(['all', 'project', 'personal'] as const).map(s => (
+              <button
+                key={s}
+                onClick={() => chooseSide(s)}
+                title={s === 'project' ? projectName : undefined}
+                style={{
+                  maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                  padding: '4px 12px', borderRadius: 4, fontSize: 11, border: 'none', cursor: 'pointer',
+                  background: side === s ? 'color-mix(in srgb, var(--accent) 20%, transparent)' : 'transparent',
+                  color: side === s ? 'var(--accent)' : '#6c7086',
+                }}
+              >
+                {s === 'all' ? t('tasks.filter_all') : s === 'project' ? projectName : t('tasks.personal')}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Date scope — mirrors the extension's Tasks tab. Always visible,
             rather than appearing only after a calendar pick: a filter you

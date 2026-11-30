@@ -3,15 +3,23 @@
 // Personal tasks live in the SAME files @ava/core's TaskManager owns and the
 // extension reads: the global store at
 // ~/.ava/users/<id>/tasks/tasks.json (or ~/.ava/tasks/tasks.json with no
-// account) and the per-workspace store at <workspace>/.ava/tasks.json. The IDE
-// reads/writes them directly via the Tauri fs plugin, so tasks work with NO
-// account and NO connection. Tasks never leave the machine.
+// account) and the per-workspace store at <workspace>/.ava/tasks.json. Tasks
+// work with NO account, NO key and NO connection, and never leave the machine.
+//
+// READS come straight from the files (fast, and harmless). WRITES go to core
+// (30 Nov 2026): the sidecar when it is running, otherwise a one-shot job —
+// the same TaskManager code the extension and Ava use, under the shared lock,
+// saved atomically. This file used to write them itself: a file that failed to
+// parse was read as empty and saved that way, and a write could land on top of
+// one Ava made a moment before.
 //
 // Store shape matches @ava/core's TaskManager: { version, lastModified, entries[] }.
 // The global store lives in a dedicated tasks/ subfolder (mirrors creative/) so
 // the panel's "Open save folder" button has a clean target.
 
 import { readTextFile, writeTextFile, mkdir, remove, BaseDirectory } from '@tauri-apps/plugin-fs';
+import { getSidecar, type SidecarEvent } from './sidecar';
+import { runOneshot } from './oneshot';
 import { join, homeDir } from '@tauri-apps/api/path';
 import { dataRoot } from './data-root';
 
@@ -38,6 +46,8 @@ export interface LocalTask {
   reminderLead?: number;
   reminderFiredAt?: string;
   context?: LocalTaskContext;
+  /** Memory's id for the project, on a project's tasks only. */
+  projectId?: string;
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
@@ -68,15 +78,15 @@ export interface UpdateTaskInput {
   reminder_lead?: number;
 }
 
-interface TaskStore {
-  version: number;
-  lastModified: string;
-  entries: LocalTask[];
-}
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /** The open workspace folder, or null when none is open (global-only). */
+/** The open project's folder name, or null with none open (for the Project / Personal switch). */
+export function openProjectName(): string | null {
+  const f = projectFolder();
+  return f ? (f.split(/[/\\]/).filter(Boolean).pop() || null) : null;
+}
+
 function projectFolder(): string | null {
   try {
     const f = localStorage.getItem('ava-ide-project-folder');
@@ -84,10 +94,6 @@ function projectFolder(): string | null {
   } catch {
     return null;
   }
-}
-
-function emptyStore(): TaskStore {
-  return { version: 2, lastModified: new Date().toISOString(), entries: [] };
 }
 
 function parseEntries(raw: string): LocalTask[] {
@@ -133,30 +139,26 @@ async function readGlobal(): Promise<LocalTask[]> {
   }
 }
 
-async function writeGlobal(entries: LocalTask[]): Promise<void> {
-  const root = await dataRoot();
-  const rel = await globalRel();
-  let store: TaskStore = emptyStore();
-  try {
-    store = JSON.parse(await readTextFile(rel, { baseDir: BaseDirectory.Home }));
-  } catch { /* fresh store */ }
-  store.entries = entries;
-  store.lastModified = new Date().toISOString();
-  store.version = 2;
-  await mkdir(`${root}/tasks`, { baseDir: BaseDirectory.Home, recursive: true }).catch(() => {});
-  await writeTextFile(rel, JSON.stringify(store, null, 2), { baseDir: BaseDirectory.Home });
-}
+// ── Project store (in Ava's home, under memory's id for the project) ───────
+//
+// Since 30 Nov 2026 a project's tasks live at ~/.ava/tasks/projects/<id>/,
+// keyed by the id memory gives the project, not in <workspace>/.ava. Core
+// knows the id (and folds an old .ava/tasks.json in the first time), so the
+// path is asked for once per folder and remembered.
 
-// ── Project store (<workspace>/.ava/tasks.json) ─────────────────────────────
+const projectPaths = new Map<string, Promise<string | null>>();
 
 async function projectStorePath(): Promise<string | null> {
   const folder = projectFolder();
   if (!folder) return null;
-  try {
-    return await join(folder, '.ava', 'tasks.json');
-  } catch {
-    return null;
+  let p = projectPaths.get(folder);
+  if (!p) {
+    p = taskOp<{ project: string | null }>('where')
+      .then(r => r.project)
+      .catch(() => { projectPaths.delete(folder); return null; });
+    projectPaths.set(folder, p);
   }
+  return p;
 }
 
 async function readProject(): Promise<LocalTask[]> {
@@ -169,26 +171,6 @@ async function readProject(): Promise<LocalTask[]> {
   }
 }
 
-async function writeProject(entries: LocalTask[]): Promise<boolean> {
-  const folder = projectFolder();
-  const path = await projectStorePath();
-  if (!folder || !path) return false;
-  let store: TaskStore = emptyStore();
-  try {
-    store = JSON.parse(await readTextFile(path));
-  } catch { /* fresh store */ }
-  store.entries = entries;
-  store.lastModified = new Date().toISOString();
-  store.version = 2;
-  try {
-    await mkdir(await join(folder, '.ava'), { recursive: true }).catch(() => {});
-    await writeTextFile(path, JSON.stringify(store, null, 2));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 // ── Public API ──────────────────────────────────────────────────────────────
 
 /** All non-archived tasks from both stores (global + workspace). Local-first:
@@ -198,93 +180,52 @@ export async function readLocalTasks(): Promise<LocalTask[]> {
   return [...g, ...p].filter(t => t.status !== 'archived');
 }
 
-/** Create a task in the local store. Defaults to the workspace store when a
- *  folder is open (so it travels with the project, like @ava/core), else the
- *  global store. Always source 'user'. */
-export async function createLocalTask(input: CreateTaskInput): Promise<void> {
-  const now = new Date().toISOString();
-  const folder = projectFolder();
-  const entry: LocalTask = {
-    id: crypto.randomUUID(),
-    title: input.title,
-    description: input.description,
-    priority: input.priority || 'medium',
-    status: 'todo',
-    dueDate: input.due_date,
-    dueTime: input.due_time,
-    // Neutral default — not everyone uses Ava to build software.
-    category: input.category || 'personal',
-    source: 'user',
-    project: folder ? (folder.split(/[/\\]/).pop() || 'global') : 'global',
-    recurrence: input.recurrence || 'none',
-    subtasks: (input.subtasks ?? []).map(title => ({ id: crypto.randomUUID(), title, done: false })),
-    reminderLead: input.reminder_lead,
-    createdAt: now,
-    updatedAt: now,
-  };
+let nextRequest = 0;
 
-  if (folder) {
-    const entries = await readProject();
-    entries.push(entry);
-    if (await writeProject(entries)) return;
+/** One task operation, run by core. Rejects with core's own words on failure. */
+async function taskOp<T = unknown>(op: string, args: Record<string, unknown> = {}): Promise<T> {
+  await dataRoot(); // the account-era merge finishes before anything is written
+  const full = { ...args, projectRoot: projectFolder() };
+  const sc = getSidecar();
+  if (!sc.isReady) {
+    const r = await runOneshot<{ result: T }>({ cmd: 'tasks', op, args: full }, 30_000);
+    return r.result;
   }
-  const entries = await readGlobal();
-  entries.push(entry);
-  await writeGlobal(entries);
-}
-
-/** Find which store (project | global) holds a task, mutate it, persist. */
-async function mutateTask(id: string, mutate: (t: LocalTask) => void): Promise<void> {
-  const proj = await readProject();
-  const pEntry = proj.find(t => t.id === id);
-  if (pEntry) {
-    mutate(pEntry);
-    pEntry.updatedAt = new Date().toISOString();
-    await writeProject(proj);
-    return;
-  }
-  const glob = await readGlobal();
-  const gEntry = glob.find(t => t.id === id);
-  if (gEntry) {
-    mutate(gEntry);
-    gEntry.updatedAt = new Date().toISOString();
-    await writeGlobal(glob);
-  }
-}
-
-/** Toggle a task done/undone in whichever store holds it. */
-export async function toggleLocalTask(id: string): Promise<void> {
-  await mutateTask(id, (t) => {
-    const now = new Date().toISOString();
-    if (t.status === 'done') { t.status = 'todo'; t.completedAt = undefined; }
-    else { t.status = 'done'; t.completedAt = now; }
+  const requestId = `task-${Date.now()}-${nextRequest++}`;
+  return new Promise<T>((resolve, reject) => {
+    const handler = (e: SidecarEvent) => {
+      const m = e as unknown as { event: string; requestId?: string; ok?: boolean; result?: T; error?: string };
+      if (m.event !== 'tasks_result' || m.requestId !== requestId) return;
+      sc.offAny(handler);
+      clearTimeout(timer);
+      if (m.ok) resolve(m.result as T);
+      else reject(new Error(m.error || 'The task could not be saved.'));
+    };
+    const timer = setTimeout(() => { sc.offAny(handler); reject(new Error('The task list did not answer.')); }, 20_000);
+    sc.onAny(handler);
+    void sc.tasks(requestId, op, full).catch((err: unknown) => { sc.offAny(handler); clearTimeout(timer); reject(err); });
   });
+}
+
+/** Create a task. In the workspace's list when a folder is open, else the
+ *  personal list. Always source 'user'. */
+export async function createLocalTask(input: CreateTaskInput, opts: { personal?: boolean } = {}): Promise<void> {
+  await taskOp('create', { input, ...(opts.personal ? { personal: true } : {}) });
+}
+
+/** Toggle a task done/undone (a repeating task makes its next one). */
+export async function toggleLocalTask(id: string): Promise<void> {
+  await taskOp('toggle', { id });
 }
 
 /** Toggle one subtask's done state. */
 export async function toggleLocalSubtask(taskId: string, subtaskId: string): Promise<void> {
-  await mutateTask(taskId, (t) => {
-    t.subtasks = (t.subtasks ?? []).map(s => s.id === subtaskId ? { ...s, done: !s.done } : s);
-  });
+  await taskOp('toggle_step', { id: taskId, stepId: subtaskId });
 }
 
 /** Apply detail-editor changes. Moving the due date/time re-arms the reminder. */
 export async function updateLocalTask(id: string, u: UpdateTaskInput): Promise<void> {
-  await mutateTask(id, (t) => {
-    const timingChanged =
-      (u.due_date !== undefined && u.due_date !== t.dueDate) ||
-      (u.due_time !== undefined && u.due_time !== t.dueTime) ||
-      (u.reminder_lead !== undefined && u.reminder_lead !== t.reminderLead);
-    if (u.title !== undefined) t.title = u.title;
-    if (u.description !== undefined) t.description = u.description;
-    if (u.priority !== undefined) t.priority = u.priority;
-    if (u.category !== undefined) t.category = u.category;
-    if (u.due_date !== undefined) t.dueDate = u.due_date || undefined;
-    if (u.due_time !== undefined) t.dueTime = u.due_time || undefined;
-    if (u.recurrence !== undefined) t.recurrence = u.recurrence;
-    if (u.reminder_lead !== undefined) t.reminderLead = u.reminder_lead >= 0 ? u.reminder_lead : undefined;
-    if (timingChanged) t.reminderFiredAt = undefined;
-  });
+  await taskOp('update', { id, input: u });
 }
 
 /**
@@ -297,9 +238,7 @@ export async function updateLocalTask(id: string, u: UpdateTaskInput): Promise<v
  * misclick is a worse outcome than a file that needs tidying.
  */
 export async function archiveLocalTask(id: string): Promise<void> {
-  await mutateTask(id, (t) => {
-    t.status = 'archived';
-  });
+  await taskOp('archive', { id });
 }
 
 // ── Reminders (webview-side scheduler reads/writes these) ────────────────────
@@ -314,7 +253,7 @@ export function localReminderFireMs(t: LocalTask): number | null {
   return dueMs - t.reminderLead * 60_000;
 }
 
-/** Reminders due to fire now and not yet fired (caps catch-up at 24h). */
+/** Reminders due to fire now and not yet fired (caps catch-up at 24h). A read: from the files. */
 export async function getDueLocalReminders(nowMs: number = Date.now()): Promise<LocalTask[]> {
   const all = await readLocalTasks();
   const DAY = 24 * 60 * 60_000;
@@ -330,7 +269,20 @@ export async function getDueLocalReminders(nowMs: number = Date.now()): Promise<
 
 /** Stamp a task's reminder as fired (dedupe). */
 export async function markLocalReminderFired(id: string): Promise<void> {
-  await mutateTask(id, (t) => { t.reminderFiredAt = new Date().toISOString(); });
+  await taskOp('reminder_fired', { id });
+}
+
+/**
+ * Call `onChange` when the task files change — Ava, the extension, another
+ * screen (the sidecar's `tasks_changed`). Returns the function that stops it.
+ */
+export function onTasksChanged(onChange: () => void): () => void {
+  const sc = getSidecar();
+  const handler = (e: SidecarEvent) => {
+    if ((e as unknown as { event: string }).event === 'tasks_changed') onChange();
+  };
+  sc.onAny(handler);
+  return () => sc.offAny(handler);
 }
 
 /** Absolute path to the tasks folder (for the open-folder button). */

@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { t, useLocale } from '../lib/i18n';
+import { openProjectName } from '../lib/task-store';
+
+type TaskSide = 'project' | 'personal';
 import { Combobox } from './Combobox';
 import { DateField } from './MiniDatePicker';
 import { todayLocal } from '@ava/core/dates';
@@ -48,6 +51,8 @@ export interface TodayTaskUI {
   reminderLead?: number;
   subtasks?: TaskSubtaskUI[];
   context?: TaskContextUI;
+  /** The open project's name, on that project's tasks only (unset = personal). */
+  projectName?: string;
 }
 
 /** Payload for a manually created task from the panel quick-add. */
@@ -60,6 +65,8 @@ export interface CreateTaskInput {
   recurrence?: string;
   reminder_lead?: number;
   subtasks?: string[];
+  /** Which list it goes on: the open project's, or his own. */
+  scope?: 'project' | 'personal';
 }
 
 /** Fields the detail editor can change on an existing task. */
@@ -643,6 +650,21 @@ export default function IdeTasksPanel({
   useLocale();
   const [filter, setFilter] = useState<TaskFilter>('today');
 
+  // Project / Personal (30 Nov 2026, his call). Two lists, chosen here, and
+  // "Add a task" adds to the one showing. With no project open there is only
+  // the personal list, and no switch. Same as the extension.
+  const projectName = openProjectName();
+  const [sideChoice, setSideChoice] = useState<TaskSide>(() => {
+    try { return localStorage.getItem('ava-tasks-side') === 'personal' ? 'personal' : 'project'; } catch { return 'project'; }
+  });
+  const side: TaskSide = projectName ? sideChoice : 'personal';
+  const chooseSide = (s: TaskSide) => {
+    setSideChoice(s);
+    try { localStorage.setItem('ava-tasks-side', s); } catch { /* a convenience */ }
+  };
+  const onSide = (x: TodayTaskUI) => (side === 'project' ? !!x.projectName : !x.projectName);
+  const createOnSide = useCallback((task: CreateTaskInput) => onCreateTask({ ...task, scope: side }), [onCreateTask, side]);
+
   // The folder is the user's to edit by hand, so the list is re-read each time
   // the tab is opened rather than cached from the last time it was written.
   // Load as soon as the panel opens. This used to fire ONLY when the filter
@@ -765,7 +787,27 @@ export default function IdeTasksPanel({
       {/* Quick-add belongs to your task list, not to the plan history. */}
       {filter !== 'plans' && (
         <div style={{ padding: '10px 12px 0', flexShrink: 0 }}>
-          <QuickAdd onCreate={onCreateTask} defaultDueToday={filter === 'today'} />
+          {projectName && (
+            <div style={{ display: 'flex', gap: 4, padding: '8px 12px 8px' }}>
+              {(['project', 'personal'] as const).map(s => (
+                <button
+                  key={s}
+                  onClick={() => chooseSide(s)}
+                  title={s === 'project' ? projectName : t('tasks.personal')}
+                  style={{
+                    flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                    padding: '4px 8px', borderRadius: 6, fontSize: 10, fontWeight: 500, cursor: 'pointer',
+                    border: side === s ? '1px solid transparent' : '1px solid color-mix(in srgb, var(--accent) 20%, transparent)',
+                    background: side === s ? 'var(--accent)' : 'transparent',
+                    color: side === s ? '#fff' : '#a6adc8',
+                  }}
+                >
+                  {s === 'project' ? projectName : t('tasks.personal')}
+                </button>
+              ))}
+            </div>
+          )}
+          <QuickAdd onCreate={createOnSide} defaultDueToday={filter === 'today'} />
         </div>
       )}
 
@@ -776,7 +818,7 @@ export default function IdeTasksPanel({
           in meant the panel could never be read as "what I have to do". Her
           progress lives on the chat card, where the work is happening. */}
       <div style={{ flex: 1, overflowY: 'auto', marginTop: 8 }}>
-        <YourTasks todayTasks={todayTasks} allTasks={allTasks} filter={filter} onFilterChange={setFilter} onToggle={onToggleTask} onToggleSubtask={onToggleSubtask} onUpdateTask={onUpdateTask} planRecords={planRecords} onOpenPlan={onOpenPlan} />
+        <YourTasks todayTasks={todayTasks.filter(onSide)} allTasks={allTasks.filter(onSide)} filter={filter} onFilterChange={setFilter} onToggle={onToggleTask} onToggleSubtask={onToggleSubtask} onUpdateTask={onUpdateTask} planRecords={planRecords} onOpenPlan={onOpenPlan} />
       </div>
     </div>
   );
