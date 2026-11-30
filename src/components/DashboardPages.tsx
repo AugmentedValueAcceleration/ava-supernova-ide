@@ -94,7 +94,7 @@ import { seedHealthRoom } from './HealthRoomChat';
 import { CoursePath } from './CoursePath';
 import { Progression } from './Progression';
 import { readLocalLearning, setActiveCourse, deleteCourse } from '../lib/learning-store';
-import IdeTasksPanel, { IdeTasksSpine, type SessionTaskUI, type AvaCompletedTaskUI, type TodayTaskUI, type PlanRecordUI, type CreateTaskInput as TaskCreateInput, type UpdateTaskInput as TaskUpdateInput } from './IdeTasksPanel';
+import IdeTasksPanel, { IdeTasksSpine, type TodayTaskUI, type PlanRecordUI, type CreateTaskInput as TaskCreateInput, type UpdateTaskInput as TaskUpdateInput } from './IdeTasksPanel';
 import { readLocalTasks, createLocalTask, toggleLocalTask, toggleLocalSubtask, updateLocalTask, archiveLocalTask, tasksFolderPath, onTasksChanged, openProjectName } from '../lib/task-store';
 import { startTaskReminderScheduler } from '../lib/task-reminders';
 import { IdeTaskSuggestCard } from './IdeTaskSuggestCard';
@@ -3163,10 +3163,6 @@ export function AvaChatPage() {
   const [tasksPanelWidth, setTasksPanelWidth] = useState<number>(() => {
     try { return Number(localStorage.getItem('ava-ide-tasks-width')) || 260; } catch { return 260; }
   });
-  const [sessionTasks, setSessionTasks] = useState<SessionTaskUI[]>([]);
-  const [avaCompletedTasks, setAvaCompletedTasks] = useState<AvaCompletedTaskUI[]>(() => {
-    try { const s = localStorage.getItem('ava-ide-tasks-completed'); return s ? JSON.parse(s) : []; } catch { return []; }
-  });
   const [todayTasks, setTodayTasks] = useState<TodayTaskUI[]>([]);
   const [allTasks, setAllTasks] = useState<TodayTaskUI[]>([]);
 
@@ -3353,10 +3349,9 @@ export function AvaChatPage() {
   // ── Persist tasks panel state ───────────────────────────────────────────
   useEffect(() => { try { localStorage.setItem('ava-ide-tasks-open', String(tasksPanelOpen)); } catch {} }, [tasksPanelOpen]);
   useEffect(() => { try { localStorage.setItem('ava-ide-tasks-width', String(tasksPanelWidth)); } catch {} }, [tasksPanelWidth]);
-  useEffect(() => { try { localStorage.setItem('ava-ide-tasks-completed', JSON.stringify(avaCompletedTasks)); } catch {} }, [avaCompletedTasks]);
 
   // ── Fetch user tasks when panel opens ───────────────────────────────────
-  // Local-first: reads the SAME ~/.ava/tasks.json (+ workspace store) the CLI
+  // Local-first: reads the SAME task files (~/.ava/tasks/, personal + this project's) the CLI
   // and extension use, via Tauri fs. Works with no account; tasks never
   // leave the machine.
   const fetchUserTasks = useCallback(async () => {
@@ -4110,10 +4105,6 @@ export function AvaChatPage() {
           text: `▶ Task ${idx}/${total}: ${ev.title}`,
           timestamp: Date.now(),
         }]);
-        // Update the React session task list to reflect in-progress state
-        setSessionTasks(prev => prev.map(t =>
-          t.title === ev.title ? { ...t, status: 'in_progress' } : t
-        ));
         break;
       }
 
@@ -4125,9 +4116,6 @@ export function AvaChatPage() {
           text: `✓ ${ev.title}${ev.summary ? ` — ${ev.summary}` : ''}`,
           timestamp: Date.now(),
         }]);
-        setSessionTasks(prev => prev.map(t =>
-          t.title === ev.title ? { ...t, status: 'completed' } : t
-        ));
         break;
       }
 
@@ -4253,13 +4241,8 @@ export function AvaChatPage() {
           return copy;
         });
 
-        // Update session tasks immediately when todo_write is called (args has the latest list)
+        // Her checklist shows on the chat card; the panel opens beside it.
         if (event.toolName === 'todo_write' && event.args?.todos && Array.isArray(event.args.todos)) {
-          setSessionTasks(event.args.todos.map((t: any, idx: number) => ({
-            id: `session-${Date.now()}-${idx}`,
-            title: t.content || t.title || t.text || '',
-            status: t.status || 'pending',
-          })));
           if (!tasksPanelOpen) setTasksPanelOpen(true);
         }
         break;
@@ -4340,11 +4323,6 @@ export function AvaChatPage() {
             const parsed = typeof event.result === 'string' ? JSON.parse(event.result) : (event.args || event.result);
             const todos = parsed?.todos || parsed?.items;
             if (Array.isArray(todos)) {
-              setSessionTasks(todos.map((t: any, idx: number) => ({
-                id: `session-${Date.now()}-${idx}`,
-                title: t.content || t.title || t.text || '',
-                status: t.status || 'pending',
-              })));
               if (!tasksPanelOpen) setTasksPanelOpen(true);
             }
           } catch { /* malformed */ }
@@ -4532,14 +4510,6 @@ export function AvaChatPage() {
     setConversationTitle(t('dash.chat.new_chat'));
     setCurrentConvId(null);
     setContextPercent(0);
-    // Move completed session tasks to history, clear session
-    if (sessionTasks.length > 0) {
-      const completed = sessionTasks.filter(t => t.status === 'completed').map(t => ({
-        id: t.id, title: t.title, completedAt: new Date().toISOString(),
-      }));
-      if (completed.length > 0) setAvaCompletedTasks(prev => [...completed, ...prev]);
-      setSessionTasks([]);
-    }
     if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
     const sidecar = getSidecar();
     sidecar.clear().catch(() => {});
@@ -8014,6 +7984,11 @@ export function TasksPage() {
   const [formTitle, setFormTitle] = useState('');
   const [formPriority, setFormPriority] = useState('medium');
   const [formDueDate, setFormDueDate] = useState('');
+  const [formDueTime, setFormDueTime] = useState('');
+  /** Minutes before due; -1 = no reminder. */
+  const [formReminder, setFormReminder] = useState<number>(-1);
+  /** One step per line. */
+  const [formSteps, setFormSteps] = useState('');
   const [formCategory, setFormCategory] = useState('work');
 
   // Calendar date filter (set by sidebar calendar click)
@@ -8072,6 +8047,9 @@ export function TasksPage() {
     setFormTitle('');
     setFormPriority('medium');
     setFormDueDate('');
+    setFormDueTime('');
+    setFormReminder(-1);
+    setFormSteps('');
     setFormCategory('work');
     setShowForm(false);
   };
@@ -8089,6 +8067,10 @@ export function TasksPage() {
         title: formTitle.trim(),
         priority: formPriority as 'low' | 'medium' | 'high',
         due_date: formDueDate || undefined,
+        // Time, reminder and steps (30 Nov 2026), as in the extension's form.
+        due_time: formDueDate && formDueTime ? formDueTime : undefined,
+        reminder_lead: formDueDate && formReminder >= 0 ? formReminder : undefined,
+        subtasks: formSteps.split('\n').map(s => s.trim()).filter(Boolean),
         category: formCategory,
       // On the list showing; the personal one when it is Everything.
       }, { personal: side !== 'project' });
@@ -8257,6 +8239,44 @@ export function TasksPage() {
                   ]}
                 />
               </div>
+              {/* Time and reminder — only with a due date to hang them on. */}
+              <div style={{ minWidth: 110 }}>
+                <div style={{ fontSize: 10, color: '#6c7086', marginBottom: 6 }}>{t('tasks.due_time')}</div>
+                <input
+                  type="time"
+                  value={formDueTime}
+                  disabled={!formDueDate}
+                  onChange={(e) => setFormDueTime(e.target.value)}
+                  style={{ ...inputStyle, height: 34, width: '100%', colorScheme: 'dark', opacity: formDueDate ? 1 : 0.4 }}
+                />
+              </div>
+              <div style={{ minWidth: 150 }}>
+                <div style={{ fontSize: 10, color: '#6c7086', marginBottom: 6 }}>{t('tasks.reminder')}</div>
+                <CustomSelect
+                  value={String(formDueDate ? formReminder : -1)}
+                  onChange={(v) => setFormReminder(Number(v))}
+                  height={34}
+                  options={[
+                    { value: '-1', label: t('tasks.reminder_none') },
+                    { value: '0', label: t('tasks.reminder_0') },
+                    { value: '10', label: t('tasks.reminder_10') },
+                    { value: '30', label: t('tasks.reminder_30') },
+                    { value: '60', label: t('tasks.reminder_60') },
+                    { value: '1440', label: t('tasks.reminder_1440') },
+                  ]}
+                />
+              </div>
+            </div>
+            {/* Steps — one per line. */}
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 10, color: '#6c7086', marginBottom: 6 }}>{t('tasks.subtasks')}</div>
+              <textarea
+                placeholder={t('tasks.add_step')}
+                value={formSteps}
+                onChange={(e) => setFormSteps(e.target.value)}
+                rows={3}
+                style={{ ...inputStyle, width: '100%', resize: 'none', padding: '8px 10px', height: 'auto' }}
+              />
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button

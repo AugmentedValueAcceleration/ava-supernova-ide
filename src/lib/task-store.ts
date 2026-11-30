@@ -1,10 +1,9 @@
 // Local-first task store for the IDE.
 //
-// Personal tasks live in the SAME files @ava/core's TaskManager owns and the
-// extension reads: the global store at
-// ~/.ava/users/<id>/tasks/tasks.json (or ~/.ava/tasks/tasks.json with no
-// account) and the per-workspace store at <workspace>/.ava/tasks.json. Tasks
-// work with NO account, NO key and NO connection, and never leave the machine.
+// Tasks live in the SAME files @ava/core's TaskManager owns and the extension
+// reads: the personal list at ~/.ava/tasks/tasks.json and each project's list
+// at ~/.ava/tasks/projects/<memory's project id>/tasks.json. Tasks work with
+// NO account, NO key and NO connection, and never leave the machine.
 //
 // READS come straight from the files (fast, and harmless). WRITES go to core
 // (30 Nov 2026): the sidecar when it is running, otherwise a one-shot job —

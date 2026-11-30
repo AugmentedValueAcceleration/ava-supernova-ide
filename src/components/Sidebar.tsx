@@ -1728,7 +1728,7 @@ function SidebarCalendar() {
     }).catch(() => {});
   }, []);
 
-  // Task dates from the shared local store (~/.ava/tasks.json) — the same one
+  // Task dates from the shared local store (~/.ava/tasks/) — the same one
   // the Tasks page and Ava write. Ava is local-only; tasks never come from the
   // cloud.
   useEffect(() => {

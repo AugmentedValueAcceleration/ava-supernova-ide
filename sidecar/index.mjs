@@ -3980,6 +3980,9 @@ async function handleMessage(data) {
     // back so the main chat owns `conversation` again between turns.
     conversation = mainConversation;
     activeLane = 'main';
+    // Her todo_write checklist is for one turn (30 Nov 2026), as in the
+    // extension: it is cleared here or it piled up for the sidecar's lifetime.
+    try { taskManager?.clearSessionTasks(); } catch { /* not initialised */ }
 
     // Auto-close the Ava browser at end of turn if Ava forgot.
     // Prompt-level "please call browser_close" is unreliable; the model
