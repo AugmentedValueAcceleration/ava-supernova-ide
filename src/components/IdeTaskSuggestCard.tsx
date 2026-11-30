@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { t } from '../lib/i18n';
+import { openProjectName } from '../lib/task-store';
 import { Combobox } from './Combobox';
 import { DateField } from './MiniDatePicker';
 
@@ -43,6 +45,10 @@ export function IdeTaskSuggestCard({ args, onAdd, onDismiss }: Props) {
   );
   const note = typeof args.note === 'string' ? args.note : undefined;
   const subtasks = Array.isArray(args.subtasks) ? (args.subtasks as unknown[]).map(String) : [];
+  // Where it lands, said on the card (30 Nov 2026): the open project's list
+  // for project work (a plan's task tree), otherwise the personal list.
+  const projectName = openProjectName();
+  const forProject = args.for_project === true && !!projectName;
   const small: React.CSSProperties = { ...INPUT, flex: 1, minWidth: 0, fontSize: 10, cursor: 'pointer' };
 
   const add = () => onAdd({
@@ -54,6 +60,7 @@ export function IdeTaskSuggestCard({ args, onAdd, onDismiss }: Props) {
     reminder_lead: reminderLead >= 0 ? reminderLead : undefined,
     recurrence: recurrence !== 'none' ? recurrence : undefined,
     subtasks: subtasks.length ? subtasks : undefined,
+    for_project: forProject || undefined,
   });
 
   const chip = (label: string) => (
@@ -72,6 +79,7 @@ export function IdeTaskSuggestCard({ args, onAdd, onDismiss }: Props) {
           <div style={{ fontSize: 13, fontWeight: 600, color: '#cdd6f4' }}>{title || String(args.title ?? '')}</div>
           {note && <div style={{ marginTop: 3, fontSize: 11, color: '#a6adc8' }}>{note}</div>}
           <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            {chip(`→ ${forProject ? projectName : t('tasks.personal')}`)}
             {category && chip(category)}
             {priority !== 'medium' && chip(priority)}
             {dueDate && chip(`${dueDate}${dueTime ? ` · ${dueTime}` : ''}`)}

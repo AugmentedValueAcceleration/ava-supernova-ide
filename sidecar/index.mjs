@@ -2015,8 +2015,9 @@ function applyProfileField(field, rawValue) {
   return `Saved ${label}: ${describeProfileValue(def, value)}.`;
 }
 
-/** Create a task the user accepted from a task_suggest card. Global scope,
- *  source 'ava' (she proposed it, they accepted). Returns a confirmation. */
+/** Create a task the user accepted from a task_suggest card. On the open
+ *  project's list when she marked it project work (a plan's task tree, a build
+ *  order), otherwise the personal list. Source 'ava'. Returns a confirmation. */
 async function createSuggestedTask(p) {
   if (!taskManager) return 'Task manager unavailable.';
   const title = String(p?.title ?? '').trim();
@@ -2032,7 +2033,7 @@ async function createSuggestedTask(p) {
       reminderLead: p.reminder_lead,
       recurrence: p.recurrence ?? 'none',
       subtasks: Array.isArray(p.subtasks) ? p.subtasks.map((t) => ({ id: crypto.randomUUID(), title: t, done: false })) : undefined,
-      scope: 'global',
+      scope: p.for_project === true ? 'project' : 'global',
       source: 'ava',
     });
   } catch (err) {
