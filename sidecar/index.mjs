@@ -3549,10 +3549,16 @@ async function handleMessage(data) {
         const sysMsg = currentMessages.find(m => m.role === 'system');
         const rebuilt = [];
         if (sysMsg) rebuilt.push(sysMsg);
+        const at = new Map();
         for (const h of data.history) {
-          if (h.text) rebuilt.push({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.text });
+          if (!h.text) continue;
+          const m = { role: h.role === 'assistant' ? 'assistant' : 'user', content: h.text };
+          rebuilt.push(m);
+          if (typeof h.at === 'number') at.set(m, h.at);
         }
         conversation.setMessages(rebuilt);
+        // Keep when each was said, so the saved transcript keeps its times.
+        for (const [m, t] of at) conversation.setMessageTime(m, t);
       }
     }
 

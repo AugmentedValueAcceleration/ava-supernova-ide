@@ -2529,12 +2529,16 @@ export function AvaChatPage() {
   // ── Helpers ────────────────────────────────────────────────────────────────
   const nextMsgId = useRef(0);
   const mkId = () => `msg-${++nextMsgId.current}-${Date.now()}`;
+  // "15:00 30 Nov" (30 Nov 2026, his ask): 24-hour time with the day, the
+  // same as the extension's chats.
   const fmtTime = (ts: number) => {
+    if (!ts) return '';
     const d = new Date(ts);
-    const h = d.getHours();
-    const m = d.getMinutes().toString().padStart(2, '0');
-    const ampm = h >= 12 ? 'PM' : 'AM';
-    return `${h % 12 || 12}:${m} ${ampm}`;
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    let month: string;
+    try { month = d.toLocaleDateString(getLocale() || 'en', { month: 'short' }); } catch { month = d.toLocaleDateString('en', { month: 'short' }); }
+    return `${pad(d.getHours())}:${pad(d.getMinutes())} ${d.getDate()} ${month}`;
   };
 
   // ── State ──────────────────────────────────────────────────────────────────
@@ -2737,7 +2741,7 @@ export function AvaChatPage() {
             console.error(`[history] could not read transcript for ${id} — nothing to restore`);
             return;
           }
-          setMessages(coreMsgsToChatMsgs(rec.messages as any[]));
+          setMessages(coreMsgsToChatMsgs(rec.messages as any[], (rec as { times?: (number | null)[] }).times));
           setConversationTitle(title || rec.title || t('dash.chat.new_chat'));
           setCurrentConvId(id);
         } catch (err) {
@@ -2771,7 +2775,7 @@ export function AvaChatPage() {
               console.error(`[chat] current conversation ${id} is persisted by id but unreadable`);
               return;
             }
-            setMessages(coreMsgsToChatMsgs(rec.messages as any[]));
+            setMessages(coreMsgsToChatMsgs(rec.messages as any[], (rec as { times?: (number | null)[] }).times));
             setConversationTitle(rec.title || t('dash.chat.new_chat'));
             setCurrentConvId(id);
           } catch (err) {
@@ -4821,7 +4825,7 @@ export function AvaChatPage() {
       // Send full chat history so the sidecar sees the entire conversation
       const history = messages
         .filter(m => m.role === 'user' || m.role === 'ava')
-        .map(m => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text }));
+        .map(m => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text, ...(m.timestamp ? { at: m.timestamp } : {}) }));
       await sidecar.sendMessage(text, attachments, history, undefined, undefined, undefined, undefined, modeRef.current === 'work' && talkRef.current);
     } catch (err: any) {
       setMessages((prev) => [...prev, {
@@ -7454,7 +7458,12 @@ function histText(content: any): string {
 function stripModeTag(text: string): string {
   if (typeof text !== 'string') return text;
   for (const tag of ALL_SCAFFOLD_TAGS) {
-    if (text.startsWith(tag)) return text.slice(tag.length).trimStart();
+    if (text.startsWith(tag)) {
+      // The whole briefing goes, not just the tag (30 Nov 2026): his own
+      // words are after the briefing's last blank line, as in the extension.
+      const lastBlank = text.lastIndexOf('\n\n');
+      return lastBlank > 0 ? text.slice(lastBlank + 2).trim() : text.slice(tag.length).trimStart();
+    }
   }
   return text;
 }
@@ -7473,7 +7482,7 @@ function stripModeTag(text: string): string {
  * where the work had been. The extension fixed this in buildUIMessages and the
  * IDE never got it.
  */
-function coreMsgsToChatMsgs(messages: any[]): any[] {
+function coreMsgsToChatMsgs(messages: any[], times?: (number | null)[]): any[] {
   const resultByCallId = new Map<string, string>();
   for (const m of messages) {
     if (m?.role === 'tool' && m.tool_call_id) resultByCallId.set(m.tool_call_id, histText(m.content));
@@ -7507,7 +7516,10 @@ function coreMsgsToChatMsgs(messages: any[]): any[] {
       id: `hist-${i}-${m.role}`,
       role: m.role === 'user' ? 'user' : 'ava',
       text,
-      timestamp: Date.now(),
+      // When it was said, from the transcript (30 Nov 2026). This was
+      // Date.now(), so a chat from last week reopened stamped "now". Unknown
+      // (saved before times were kept) is 0, which shows no time.
+      timestamp: typeof times?.[i] === 'number' ? times[i] : 0,
       ...(toolCalls.length ? { toolCalls } : {}),
     });
   });
