@@ -39,7 +39,7 @@ The areas in the sidebar, each with its own sub-pages:
 | Area | What's inside |
 |---|---|
 | **Command Centre** | Your daily overview — weather, news, tasks, journal, learning, memory, latest release |
-| **Chat** | Talk, build, create — the full agent, all 6 modes, fleet + model pickers. Times carry the date ("15:00 30 Nov"), and a reopened chat keeps them |
+| **Chat** | Talk, build, create — the full agent, all 6 modes, fleet + model pickers. Times carry the date ("15:00 30 Nov"), and a reopened chat keeps them. Long chats are summarised once and stay that way; huge tool results keep their start and end, with the full output saved for Ava; the context bar shows the provider's real count |
 | **Planner** | Tasks, journal, learning. Your project's tasks and your own are two lists; an approved plan becomes a task tree for the project, and Ava asks before she adds a task or ticks a step |
 | **Library** | Courses, generated assets, documents — with folders, packs planned with Ava, and downloads ready for your game engine or a store. Ava sees all of it from every mode, names what she makes, and renames anything you ask |
 | **Health & Nutrition** | Exercise and recipe catalogues, ready-made plans you place session by session, your plan calendar and past plans, and Ava herself |
