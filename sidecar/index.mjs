@@ -16,7 +16,7 @@ import { platform, homedir } from 'node:os';
 import { join, dirname, basename, resolve as resolvePath } from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, watch as fsWatch } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, watch as fsWatch, statSync, renameSync, appendFileSync } from 'node:fs';
 import { appendFile, readFile, writeFile, rm, cp } from 'node:fs/promises';
 
 // ─── Resolve @ava/core ──────────────────────────────────────────────────────
@@ -202,6 +202,8 @@ const {
   migrateGlobalTasksToSubfolder,
   runTaskOp,
   taskManagerFor,
+  setLogSink,
+  describeCompressionReport,
   JournalManager,
   CheckpointManager,
   HistoryManager,
@@ -732,6 +734,25 @@ let journalManager = null;
 // "Not initialized" error.
 let initInFlight = false;
 let taskManager = null;
+
+/**
+ * The IDE chat's own log (1 Dec 2026): ~/.ava/logs/ide.log. The sidecar kept
+ * none, so a failed compression — or any warning from core — left no trace.
+ * Kept small: past 2 MB the file becomes ide.log.old and a new one starts.
+ */
+const IDE_LOG = join(AVA_HOME, 'logs', 'ide.log');
+let ideLogChecked = 0;
+function ideLog(line) {
+  try {
+    mkdirSync(join(AVA_HOME, 'logs'), { recursive: true });
+    if (Date.now() - ideLogChecked > 60_000) {
+      ideLogChecked = Date.now();
+      try { if (statSync(IDE_LOG).size > 2 * 1024 * 1024) renameSync(IDE_LOG, `${IDE_LOG}.old`); } catch { /* no file yet */ }
+    }
+    appendFileSync(IDE_LOG, `${new Date().toISOString()} ${line}\n`);
+  } catch { /* the log must never break the chat */ }
+}
+setLogSink((level, message) => ideLog(`[core ${level}] ${message}`));
 /** Stops the task-file watch that tells the screens to refresh. */
 let stopTaskWatch = null;
 let currentAbort = null;
@@ -3311,7 +3332,7 @@ async function handleMessage(data) {
     : data.surface === 'design' ? 'design'
     : 'main';
   activeLane = surface;
-  const mainConversation = conversation;
+  let mainConversation = conversation;
   if (surface === 'health') {
     if (!healthConversation) {
       healthConversation = new Conversation();
@@ -3538,8 +3559,32 @@ async function handleMessage(data) {
       return; // finally handles cleanup
     }
 
-    // Sync conversation from UI history if provided (ensures sidecar sees full chat window)
-    if (data.history && Array.isArray(data.history) && data.history.length > 0) {
+    // The chat on screen is a saved one this sidecar does not hold (opened
+    // from History, or reopened after a restart): load it from disk WHOLE —
+    // tool results, times and the compression point (1 Dec 2026). The text
+    // rebuild below lost all three, so a reopened chat was summarised again
+    // from the top.
+    let loadedFromDisk = false;
+    if (surface === 'main' && typeof data.conversationId === 'string' && data.conversationId
+        && conversation.id !== data.conversationId && historyManager) {
+      try {
+        const record = await historyManager.resumeConversation(data.conversationId);
+        if (record?.messages?.length) {
+          const sysMsg = conversation.getMessages().find(m => m.role === 'system');
+          const loaded = core.conversationFromRecord(record, typeof sysMsg?.content === 'string' ? sysMsg.content : undefined);
+          conversation = loaded;
+          mainConversation = loaded;
+          loadedFromDisk = true;
+          ideLog(`Loaded saved chat ${record.id}: ${loaded.getMessages().length} messages${loaded.getCompaction() ? `, compression point at ${loaded.getCompaction().keptFrom}` : ''}`);
+        }
+      } catch (err) {
+        ideLog(`Could not load saved chat ${data.conversationId}: ${err.message} — rebuilding from the screen`);
+      }
+    }
+
+    // Sync conversation from UI history if provided (ensures sidecar sees full
+    // chat window). The last resort now: a chat with no saved copy.
+    if (!loadedFromDisk && data.history && Array.isArray(data.history) && data.history.length > 0) {
       const currentMessages = conversation.getMessages();
       const currentUserCount = currentMessages.filter(m => m.role === 'user').length;
       const historyUserCount = data.history.filter(m => m.role === 'user').length;
@@ -3725,15 +3770,23 @@ async function handleMessage(data) {
     // `messages` was built from getMessages() plus this turn's primers; the
     // primers are the tail of it, so they survive the swap to the context view.
     const primersThisTurn = messages.slice(conversation.getMessages().length);
-    if (agent && typeof agent.shouldCompact === 'function' && agent.shouldCompact(conversation.getContextMessages())) {
+    const viewNow = conversation.getContextMessages();
+    const viewTokens = agent && typeof agent.estimateTokenCount === 'function' ? agent.estimateTokenCount(viewNow) : 0;
+    const wantsCompaction = agent && typeof agent.shouldCompact === 'function' && agent.shouldCompact(viewNow);
+    if (wantsCompaction && !conversation.mayTryCompaction(viewTokens)) {
+      ideLog(`Compaction waiting: the last one failed and the chat has not grown enough since (~${viewTokens} tokens)`);
+    } else if (wantsCompaction) {
       try {
         const { compaction } = await agent.compact(conversation.getContextMessages(), (ev) => {
           if (ev.type === 'context_compression_start') emit({ event: 'context_compression_start' });
           if (ev.type === 'context_compression_end') emit({ event: 'context_compression_end', originalTokens: ev.originalTokens, compressedTokens: ev.compressedTokens });
           if (ev.type === 'context_usage') emit({ event: 'context_usage', ...ev.context });
+          if (ev.type === 'context_compression_report') ideLog(describeCompressionReport(ev.report));
         }, abortController.signal);
         if (compaction) conversation.applyCompaction(compaction);
+        else if (conversation.compactionFailed(viewTokens)) emit({ event: 'compression_failed' });
       } catch (err) {
+        ideLog(`Between-turn compaction threw: ${err.message}`);
         emit({ event: 'info', message: `Compaction skipped: ${err.message}` });
       }
     }
@@ -3786,6 +3839,8 @@ async function handleMessage(data) {
             });
             break;
           case 'usage':
+            // The provider's real count, beside the bar's line above.
+            ideLog(`Usage: ${agentEvent.usage?.promptTokens ?? agentEvent.usage?.prompt_tokens ?? '?'}+${agentEvent.usage?.completionTokens ?? agentEvent.usage?.completion_tokens ?? '?'} tokens`);
             emit({
               event: 'usage',
               usage: agentEvent.usage,
@@ -3793,7 +3848,11 @@ async function handleMessage(data) {
             });
             break;
           case 'context_usage':
+            ideLog(`Context bar: ${agentEvent.context.measured ? '' : '~'}${agentEvent.context.used} of ${agentEvent.context.limit} tokens (${agentEvent.context.percent}%)${agentEvent.context.measured ? ' — measured by the provider' : ' — estimated'}`);
             emit({ event: 'context_usage', ...agentEvent.context });
+            break;
+          case 'context_compression_report':
+            ideLog(describeCompressionReport(agentEvent.report));
             break;
           case 'context_compression_start':
             emit({ event: 'context_compression_start' });
@@ -3892,6 +3951,9 @@ async function handleMessage(data) {
     // switches extension → IDE picks up right where they left off.
     if (historyManager && conversation) {
       historyManager.saveConversation(conversation).catch(() => { /* local-first, best-effort */ });
+      // The screen keeps this id and sends it back, so a restart or a reopen
+      // loads this exact chat from disk instead of rebuilding it from text.
+      if (activeLane === 'main') emit({ event: 'conversation_id', id: conversation.id });
     }
 
     // Path B (distil) — after a desktop turn, capture the desktop_* action

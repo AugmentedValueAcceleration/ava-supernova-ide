@@ -383,7 +383,7 @@ export class SidecarManager {
   /**
    * Send a chat message to the agent.
    */
-  async sendMessage(content: string, attachments?: { name: string; dataUri: string; mimeType: string }[], history?: { role: string; text: string; at?: number }[], surface?: 'main' | 'health' | 'learning' | 'design' | 'brainstorm', courseId?: string, designRoom?: 'icon' | 'video' | 'voice' | 'image' | 'logo' | 'model' | 'gimp' | 'brandkit', designPanel?: string, talk?: boolean): Promise<void> {
+  async sendMessage(content: string, attachments?: { name: string; dataUri: string; mimeType: string }[], history?: { role: string; text: string; at?: number }[], surface?: 'main' | 'health' | 'learning' | 'design' | 'brainstorm', courseId?: string, designRoom?: 'icon' | 'video' | 'voice' | 'image' | 'logo' | 'model' | 'gimp' | 'brandkit', designPanel?: string, talk?: boolean, conversationId?: string | null): Promise<void> {
     // For large attachments (images), write to temp files to avoid stdin buffer limits
     let processedAttachments = attachments;
     if (attachments?.length) {
@@ -406,7 +406,7 @@ export class SidecarManager {
         }
       }
     }
-    await this.send({ cmd: 'message', content, attachments: processedAttachments?.length ? processedAttachments : undefined, history: history?.length ? history : undefined, surface, courseId, designRoom, designPanel, ...(talk ? { talk: true } : {}) });
+    await this.send({ cmd: 'message', content, attachments: processedAttachments?.length ? processedAttachments : undefined, history: history?.length ? history : undefined, surface, courseId, designRoom, designPanel, ...(talk ? { talk: true } : {}), ...(conversationId ? { conversationId } : {}) });
   }
 
   // ── Conversation history (the shared ~/.ava/.../history/*.json files) ────────

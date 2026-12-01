@@ -2682,7 +2682,25 @@ export function AvaChatPage() {
   // chat panel. null = fresh / unsaved chat. Used by the history-delete
   // listener so we can reset when the operator deletes the conv they're
   // currently looking at, in addition to the all-cleared case.
-  const [currentConvId, setCurrentConvId] = useState<string | null>(null);
+  // Which saved chat is on screen. Kept across restarts and sent with every
+  // message, so the sidecar loads the chat itself from disk — tool results,
+  // times, compression point — rather than rebuilding it from the words shown
+  // (1 Dec 2026). The sidecar names a new chat's id after its first save.
+  const [currentConvId, setCurrentConvId] = useState<string | null>(() => {
+    try { return localStorage.getItem('ava-ide-chat-current-id') || null; } catch { return null; }
+  });
+  useEffect(() => {
+    try {
+      if (currentConvId) localStorage.setItem('ava-ide-chat-current-id', currentConvId);
+      else localStorage.removeItem('ava-ide-chat-current-id');
+    } catch { /* */ }
+  }, [currentConvId]);
+  // Live mirrors for sendLocal, whose deps are frozen: it read `messages` as
+  // they were when the page first opened, so the history it sent was stale.
+  const messagesRef = useRef(messages);
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
+  const convIdRef = useRef(currentConvId);
+  useEffect(() => { convIdRef.current = currentConvId; }, [currentConvId]);
   const [contextPercent, setContextPercent] = useState(0);
 
   // ── Load conversation from history ──────────────────────────────────────
@@ -4168,6 +4186,16 @@ export function AvaChatPage() {
         setStatusText('');
         break;
 
+      case 'compression_failed':
+        // Said once per conversation (1 Dec 2026), as in the extension.
+        setStatusText('');
+        setMessages((prev) => [...prev, {
+          id: mkId(), role: 'system' as const,
+          text: t('app.context_compress_failed'),
+          timestamp: Date.now(),
+        }]);
+        break;
+
       case 'history_repaired':
         // Mirrors the extension: a quiet line, not an error.
         setMessages((prev) => [...prev, {
@@ -4365,6 +4393,12 @@ export function AvaChatPage() {
         if (event.percent) {
           setContextPercent(Math.round(event.percent));
         }
+        break;
+
+      case 'conversation_id':
+        // The saved id of the chat on screen (1 Dec 2026), sent back with
+        // every message so the sidecar can load it whole after a restart.
+        if (typeof (event as { id?: unknown }).id === 'string') setCurrentConvId((event as { id: string }).id);
         break;
 
       case 'done':
@@ -4823,10 +4857,10 @@ export function AvaChatPage() {
 
     try {
       // Send full chat history so the sidecar sees the entire conversation
-      const history = messages
+      const history = messagesRef.current
         .filter(m => m.role === 'user' || m.role === 'ava')
         .map(m => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text, ...(m.timestamp ? { at: m.timestamp } : {}) }));
-      await sidecar.sendMessage(text, attachments, history, undefined, undefined, undefined, undefined, modeRef.current === 'work' && talkRef.current);
+      await sidecar.sendMessage(text, attachments, history, undefined, undefined, undefined, undefined, modeRef.current === 'work' && talkRef.current, convIdRef.current);
     } catch (err: any) {
       setMessages((prev) => [...prev, {
         id: mkId(), role: 'error' as const,
