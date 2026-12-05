@@ -10,8 +10,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { tt } from '../lib/i18n';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
-import { loadHealthProfile, type HealthProfile } from '../lib/health-store';
-import { profileHasHardRules, type FitState, type FitVerdict, type FitView, type StarterFit } from '@ava/core/health/library-fit';
+import { loadHealthProfile, saveHealthProfile, type HealthProfile } from '../lib/health-store';
+import { profileHasHardRules, kitOnly, withKit, type FitState, type FitVerdict, type FitView, type StarterFit } from '@ava/core/health/library-fit';
+import { equipmentName } from '@ava/core/health/equipment';
 
 /** Fired by the Profile tab after a save, so every list re-checks against the new rules. */
 export const PROFILE_SAVED_EVENT = 'ava-health-profile-saved';
@@ -96,9 +97,74 @@ export function FitBar({ rules, fitsOnly, view, onToggle, onProfile }: {
   );
 }
 
+/** "I have this now": add the kit to their profile, then every list re-checks. */
+async function addKit(slugs: string[]): Promise<void> {
+  const profile = await loadHealthProfile();
+  if (!profile) return;
+  await saveHealthProfile(withKit(profile, slugs));
+  window.dispatchEvent(new Event(PROFILE_SAVED_EVENT));
+}
+
+/**
+ * Blocked only because of kit (5 Dec 2026): "Needs a bench", not "Doesn't
+ * fit". It may be kit they own and never listed, so a tap offers to add it.
+ * Spans, not buttons: the mark sits inside the card's own button.
+ */
+function KitMark({ kit, floating }: { kit: string[]; floating?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const names = kit.map(equipmentName);
+  const label = names.length === 1
+    ? tt('health.fit.mark_needs_one', 'Needs {kit}').replace('{kit}', names[0])
+    : tt('health.fit.mark_needs_kit', 'Needs kit');
+  const stop = (e: { stopPropagation: () => void; preventDefault: () => void }) => { e.stopPropagation(); e.preventDefault(); };
+  const toggle = (e: React.SyntheticEvent) => { stop(e); setOpen((o) => !o); };
+  const add = (e: React.SyntheticEvent) => { stop(e); setOpen(false); void addKit(kit).catch(() => {}); };
+  return (
+    <span style={{
+      ...(floating ? { position: 'absolute', right: 6, top: 6, zIndex: 3 } : { position: 'relative', flexShrink: 0 }),
+      display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4,
+    }}>
+      <span
+        role="button"
+        tabIndex={0}
+        title={tt('health.fit.needs_title', 'Needs {kit}. Not in your profile yet.').replace('{kit}', names.join(', '))}
+        onClick={toggle}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); }}
+        style={{
+          maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer',
+          borderRadius: 999, padding: '2px 6px', fontSize: 8, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6,
+          background: 'rgba(205,214,244,0.92)', color: '#1e1e2e',
+        }}
+      >
+        {label}
+      </span>
+      {open && (
+        <span onClick={stop} style={{
+          width: 180, borderRadius: 6, border: '1px solid #313244', background: '#1e1e2e', padding: 8,
+          fontSize: 11, color: '#cdd6f4', textAlign: 'left', boxShadow: '0 6px 18px rgba(0,0,0,0.4)',
+        }}>
+          <span style={{ display: 'block', marginBottom: 6 }}>
+            {tt('health.fit.needs_ask', 'This needs {kit}. Got it now?').replace('{kit}', names.join(', '))}
+          </span>
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={add}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') add(e); }}
+            style={{ display: 'inline-block', cursor: 'pointer', borderRadius: 4, padding: '4px 8px', background: 'var(--accent)', color: '#fff', fontWeight: 500 }}
+          >
+            {tt('health.fit.have_it', 'I have this now')}
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** A card's verdict against their rules. Nothing for a plain fit. */
 export function FitMark({ fit, floating }: { fit?: FitVerdict; floating?: boolean }) {
   if (!fit || fit.verdict === 'ok') return null;
+  if (kitOnly(fit)) return <KitMark kit={fit.missingKit!} floating={floating} />;
   const blocked = fit.verdict === 'blocked';
   return (
     <span
