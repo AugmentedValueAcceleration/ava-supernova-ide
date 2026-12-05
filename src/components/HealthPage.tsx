@@ -237,7 +237,8 @@ function ExercisesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFi
   const fit = useLibraryFit();
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
-  const [filter, setFilter] = useState<'all' | HealthWorkoutType>('all');
+  // Workout type OR session role: Warm-up and Cool-down sit either side of the types.
+  const [filter, setFilter] = useState<'all' | HealthWorkoutType | 'warmup' | 'cooldown'>('all');
   const [view, setView] = useBrowseView();
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -287,9 +288,11 @@ function ExercisesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFi
       <BrowseToolbar search={search} onSearch={setSearch} placeholder={t('health.browse.search_exercises_placeholder')} view={view} onView={setView} />
       <FilterRow>
         <FilterChip active={filter === 'all'} onClick={() => setFilter('all')}>{t('health.browse.filter.all')}</FilterChip>
+        <FilterChip active={filter === 'warmup'} onClick={() => setFilter('warmup')}>{t('health.browse.role.warmup')}</FilterChip>
         {WORKOUT_TYPES.map(w => (
           <FilterChip key={w} active={filter === w} onClick={() => setFilter(w)}>{workoutLabel(w)}</FilterChip>
         ))}
+        <FilterChip active={filter === 'cooldown'} onClick={() => setFilter('cooldown')}>{t('health.browse.role.cooldown')}</FilterChip>
       </FilterRow>
       {!loading && !failed && <FitBar rules={fit.rules} fitsOnly={fitsOnly} view={fitView} onToggle={onToggleFit} onProfile={onProfile} />}
 

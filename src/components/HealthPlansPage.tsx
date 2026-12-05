@@ -67,7 +67,9 @@ const RED = '#f38ba8';
 const PANEL_BG = 'linear-gradient(135deg,#100d1a,#181327)';
 
 const PICKER_PAGE_SIZE = 24;
-const EXERCISE_CATEGORIES = ['strength', 'hypertrophy', 'conditioning', 'mobility', 'hybrid', 'yoga', 'pilates', 'running', 'cycling', 'recovery', 'hiit'];
+// 'warmup' / 'cooldown' are session roles (the host sends them as session_role):
+// every training day has both, so the picker can find them directly.
+const EXERCISE_CATEGORIES = ['warmup', 'strength', 'hypertrophy', 'conditioning', 'mobility', 'hybrid', 'yoga', 'pilates', 'running', 'cycling', 'recovery', 'hiit', 'cooldown'];
 const RECIPE_CATEGORIES = ['breakfast', 'starter', 'main', 'side', 'dessert', 'snack', 'beverage', 'sauce', 'bread'];
 
 type PlanSearch = (o: { q: string; offset: number; category: string | null }) => void;
@@ -2324,7 +2326,7 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
         <input autoFocus value={query} onChange={e => changeQuery(e.target.value)} placeholder={isEx ? t('health.plans.picker.search_exercises') : t('health.plans.picker.search_recipes')} style={{ ...inputStyle, width: '100%' }} />
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {chip(t('health.plans.all'), null)}
-          {categories.map(c => chip(c, c))}
+          {categories.map(c => chip(c === 'warmup' || c === 'cooldown' ? t(`health.browse.role.${c}`) : c, c))}
         </div>
       </div>
 

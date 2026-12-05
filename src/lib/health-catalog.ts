@@ -345,7 +345,9 @@ export async function loadExercises(
     limit: String(p.limit ?? 24),
     offset: String(p.offset ?? 0),
   });
-  if (p.workoutType) params.set('workout_type', p.workoutType);
+  // Warm-up / Cool-down chips are session ROLES, not workout types.
+  if (p.workoutType === 'warmup' || p.workoutType === 'cooldown') params.set('session_role', p.workoutType);
+  else if (p.workoutType) params.set('workout_type', p.workoutType);
   if (p.q && p.q.trim()) params.set('q', p.q.trim());
   { const l = getLocale(); if (l && l !== 'en') params.set('locale', l); }
   const data = await healthRequest<{ exercises?: HealthExerciseSummary[]; total?: number }>(
