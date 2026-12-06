@@ -1516,6 +1516,15 @@ export function ProfileTab() {
               <option value="expert">{t('health.profile.level.expert')}</option>
             </select>
           </Field>
+          <Field label={t('health.profile.budget')} hint={t('health.profile.budget_hint')}>
+            <select value={kt.cost_tier ?? ''} style={fieldInputStyle}
+              onChange={e => patchKitchen({ cost_tier: e.target.value || null })}>
+              <option value="">{t('health.profile.unset')}</option>
+              <option value="budget">{t('health.profile.budget.budget')}</option>
+              <option value="moderate">{t('health.profile.budget.moderate')}</option>
+              <option value="special">{t('health.profile.budget.special')}</option>
+            </select>
+          </Field>
           <Field label={t('health.profile.minutes_weekday')}>
             <input type="number" inputMode="numeric" value={kt.minutes_weekday ?? ''} placeholder="20"
               onChange={e => patchKitchen({ minutes_weekday: parseNum(e.target.value) })} style={fieldInputStyle} />
