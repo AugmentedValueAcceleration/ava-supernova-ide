@@ -7,6 +7,7 @@ import { brainstormRequest, seedBrainstormRoom, takeBrainstormPrimer } from '../
 import { connectionsRequest, setConnectionsWaiting } from '../lib/connections';
 import { stripChangesSummary } from '@ava/core/changes-summary';
 import { FactoryResetDialog } from './FactoryResetDialog';
+import { ModelProfiles } from './ModelProfiles';
 import { Fragment, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTabTransition } from '../lib/useTabTransition';
 import { TabSpinner } from './TabSpinner';
@@ -14017,8 +14018,6 @@ export function SettingsPage() {
     permissionMode: 'balanced',
     streamResponses: true,
     language: 'auto',
-    temperature: 0.7,
-    maxTokens: 8192,
   };
   // ── Where new projects go ────────────────────────────────────────────
   // Stored locally, read by the storage bar and (once wired) by the scaffold
@@ -14843,47 +14842,9 @@ export function SettingsPage() {
 
           {advancedOpen && (
             <div style={{ borderTop: '1px solid color-mix(in srgb, var(--accent) 12%, transparent)', padding: '20px' }}>
-              {/* Temperature */}
-              <div style={{ marginBottom: 20 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: '#cdd6f4' }}>{t('dash.settings.temperature')}</div>
-                  <span style={{
-                    background: 'rgba(49, 34, 68, 0.5)', padding: '2px 10px', borderRadius: 6,
-                    fontFamily: 'monospace', fontSize: 12, color: '#a6adc8',
-                  }}>
-                    {settings.temperature.toFixed(1)}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontSize: 10, color: '#6c7086' }}>{t('dash.settings.precise')}</span>
-                  <input
-                    type="range" min={0} max={2} step={0.1}
-                    value={settings.temperature}
-                    onChange={e => saveImmediate('temperature', parseFloat(e.target.value))}
-                    style={{ flex: 1, accentColor: 'var(--accent)' }}
-                  />
-                  <span style={{ fontSize: 10, color: '#6c7086' }}>{t('dash.settings.creative')}</span>
-                </div>
-              </div>
-              <div style={divider} />
-              {/* Max Tokens */}
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#cdd6f4', marginBottom: 8 }}>{t('dash.settings.max_tokens')}</div>
-                <input
-                  type="number" min={256} max={65536} step={256}
-                  value={settings.maxTokens}
-                  onChange={e => {
-                    const v = parseInt(e.target.value);
-                    if (!isNaN(v) && v >= 256 && v <= 65536) saveImmediate('maxTokens', v);
-                  }}
-                  style={{
-                    ...inputStyle, maxWidth: 200, height: 38, borderRadius: 8,
-                    fontFamily: 'monospace',
-                  }}
-                  onFocus={e => { e.currentTarget.style.borderColor = 'var(--accent)'; }}
-                  onBlur={e => { e.currentTarget.style.borderColor = 'color-mix(in srgb, var(--accent) 12%, transparent)'; }}
-                />
-              </div>
+              {/* Model profiles replace the old global Temperature / Max
+                  Tokens, which were saved but never reached a model call. */}
+              <ModelProfiles />
             </div>
           )}
         </div>

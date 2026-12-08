@@ -537,6 +537,11 @@ export class SidecarManager {
   async listImageWork(): Promise<void> { await this.send({ cmd: 'list_image_work' }); }
   async agreeImageBrief(slug: string): Promise<void> { await this.send({ cmd: 'agree_image_brief', slug }); }
   async saveImageBrief(slug: string, fields: Record<string, string>): Promise<void> { await this.send({ cmd: 'save_image_brief', slug, fields }); }
+  // ── Model profiles ── answered with a `model_profiles` event (the same file as the extension).
+  async listModelProfiles(): Promise<void> { await this.send({ cmd: 'model_profiles_list' }); }
+  async saveModelProfile(profile: unknown): Promise<void> { await this.send({ cmd: 'model_profile_save', profile }); }
+  async deleteModelProfile(id: string): Promise<void> { await this.send({ cmd: 'model_profile_delete', id }); }
+  async activateModelProfile(id: string | null): Promise<void> { await this.send({ cmd: 'model_profile_activate', id }); }
   async connectBrandKits(kits: unknown, activeId: string | null): Promise<void> { await this.send({ cmd: 'brand_kits_connect', kits, activeId }); }
   async saveBrandKit(kit: unknown): Promise<void> { await this.send({ cmd: 'brand_kit_save', kit }); }
   async deleteBrandKit(id: string): Promise<void> { await this.send({ cmd: 'brand_kit_delete', id }); }

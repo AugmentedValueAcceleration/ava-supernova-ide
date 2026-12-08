@@ -1589,6 +1589,39 @@ function watchBrandKits() {
   } catch { /* the Studio still loads them when it opens */ }
 }
 
+// Model profiles (plan 2026-12-07): one file in ~/.ava, shared with the
+// extension; core applies the active one on every user-facing call, so the
+// sidecar's agents pick a change up on the next message with no restart.
+async function emitModelProfiles(error) {
+  const rows = { models: core.profileModelRows(), fleets: core.profileFleetRows(), thinkingFloor: core.THINKING_FLOOR };
+  try {
+    const { activeId, profiles } = await core.listModelProfiles();
+    emit({ event: 'model_profiles', activeId, profiles: profiles.map((p) => ({ id: p.id, name: p.name, models: p.models, fleets: p.fleets, updatedAt: p.updatedAt })), ...rows, ...(error ? { error } : {}) });
+  } catch (err) {
+    // A damaged file: say so, never overwrite it.
+    emit({ event: 'model_profiles', activeId: null, profiles: [], ...rows, error: `Your model profiles file could not be read (${err?.message || err}). Nothing was changed.` });
+  }
+}
+let profilesWatcher = null;
+let profilesTimer = null;
+function watchModelProfiles() {
+  if (profilesWatcher) return;
+  try {
+    const file = core.modelProfilesFile();
+    mkdirSync(dirname(file), { recursive: true });
+    profilesWatcher = fsWatch(dirname(file), (_type, name) => {
+      if (name !== basename(file)) return;
+      clearTimeout(profilesTimer);
+      profilesTimer = setTimeout(() => emitModelProfiles(), 200);
+    });
+  } catch { /* the editor still loads them when it opens */ }
+}
+async function changeModelProfiles(fn) {
+  let error;
+  try { await fn(); } catch (err) { error = err?.message || String(err); }
+  await emitModelProfiles(error);
+}
+
 // Follow brief.json + the creative index while the IDE is open: Ava proposes
 // briefs and builds models from her tools, not from the room, so the room and
 // the Library must hear about it by themselves. The folder is created first —
@@ -5045,6 +5078,19 @@ rl.on('line', async (line) => {
       break;
     case 'brand_kit_delete':
       core.deleteBrandKit(String(data.id || '')).finally(emitBrandKits);
+      break;
+    case 'model_profiles_list':
+      watchModelProfiles();
+      emitModelProfiles();
+      break;
+    case 'model_profile_save':
+      changeModelProfiles(() => core.saveModelProfile(data.profile || {}));
+      break;
+    case 'model_profile_delete':
+      changeModelProfiles(() => core.deleteModelProfile(String(data.id || '')));
+      break;
+    case 'model_profile_activate':
+      changeModelProfiles(() => core.setActiveModelProfile(data.id ?? null));
       break;
     case 'brand_kit_link':
       (data.link ? core.linkBrandKit : core.unlinkBrandKit)(String(data.id || ''), data.project || globalThis.__avaProjectRoot).finally(emitBrandKits);

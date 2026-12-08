@@ -77,7 +77,7 @@ function docItem(id: string, local: () => unknown, setLocal: (v: unknown) => voi
 }
 
 // ── The IDE's settings blob ('ava-ide-settings') — the fields both apps have.
-const PREF_FIELDS = ['temperature', 'maxTokens', 'permissionMode', 'autoMemory', 'streamResponses', 'contributeSharedLearning'] as const;
+const PREF_FIELDS = ['permissionMode', 'autoMemory', 'streamResponses', 'contributeSharedLearning'] as const;
 const readPrefs = (): Record<string, unknown> | null => {
   const blob = parse<Record<string, unknown>>(ls('ava-ide-settings'));
   if (!blob) return null;
