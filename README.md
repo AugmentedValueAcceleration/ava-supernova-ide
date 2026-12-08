@@ -48,7 +48,7 @@ The areas in the sidebar, each with its own sub-pages:
 | **Memory** | Patterns, preferences, decisions |
 | **Usage & History** | A timeline of what you've spent over any period, money and tokens side by side, by model, room and mode, with a CSV export; your conversations; the audit log |
 | **Connections** | Your MCP servers — suggested ones (including Unreal Engine 5.8, inside the editor on your computer), your own, or Ava finds them; each tool asks before it runs, until you choose Always |
-| **Settings** | Keys, preferences, personalisation |
+| **Settings** | Keys, preferences, personalisation, and model profiles (temperature and answer length per model and per fleet) |
 | **Help** | Support, releases, roadmap |
 
 ---

@@ -131,7 +131,7 @@ export function ModelProfiles() {
     const row = (which: 'models' | 'fleets', key: string, name: string, temp: ModelRow['temperature'] | 'fleet', maxPlaceholder: string, note?: string) => {
       const v = editing[which][key] ?? { t: '', m: '' };
       const range = temp === 'fleet' ? { min: 0, max: 2 } : temp && 'min' in temp ? temp : null;
-      const why = temp === 'fleet' ? null : temp && 'fixed' in temp ? temp.fixed : temp === null ? tt('dash.profiles.temp_unknown', 'Not confirmed for this model yet, so it is never sent.') : null;
+      const why = temp === 'fleet' ? null : temp && 'fixed' in temp ? tt(`dash.profiles.fixed.${key.split(':')[0]}`, temp.fixed) : temp === null ? tt('dash.profiles.temp_unknown', 'Not confirmed for this model yet, so it is never sent.') : null;
       return (
         <div key={key} style={{ ...grid, padding: '8px 0', borderTop: C.border }}>
           <div style={{ minWidth: 0 }}>
@@ -180,7 +180,7 @@ export function ModelProfiles() {
         </div>
 
         <div style={{ ...groupLabel, marginTop: 8 }}>{tt('dash.profiles.fleets', 'Fleets')}</div>
-        {data.fleets.map(f => row('fleets', f.key, f.name, 'fleet', tt('dash.profiles.each_max', 'Each model’s max'), f.note))}
+        {data.fleets.map(f => row('fleets', f.key, f.name, 'fleet', tt('dash.profiles.each_max', 'Each model’s max'), tt(`dash.profiles.fleet_note.${f.key}`, f.note)))}
 
         {groups.map(g => (
           <div key={g.label}>
