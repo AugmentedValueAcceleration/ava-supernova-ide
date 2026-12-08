@@ -1592,7 +1592,9 @@ function watchBrandKits() {
 // extension; core applies the active one on every user-facing call, so the
 // sidecar's agents pick a change up on the next message with no restart.
 async function emitModelProfiles(error) {
-  const rows = { models: core.profileModelRows(), fleets: core.profileFleetRows(), thinkingFloor: core.THINKING_FLOOR };
+  // The saved local models get rows too (plan 2026-12-08-local-models, part 5).
+  const local = globalThis._providerRegistry?.get('generic')?.listModels() ?? [];
+  const rows = { models: core.profileModelRows(local), fleets: core.profileFleetRows(), thinkingFloor: core.THINKING_FLOOR };
   try {
     const { activeId, profiles } = await core.listModelProfiles();
     emit({ event: 'model_profiles', activeId, profiles: profiles.map((p) => ({ id: p.id, name: p.name, models: p.models, fleets: p.fleets, updatedAt: p.updatedAt })), ...rows, ...(error ? { error } : {}) });

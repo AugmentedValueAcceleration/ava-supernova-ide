@@ -17,7 +17,7 @@ import { NumberField } from './NumberField';
 
 interface Setting { temperature?: number; maxTokens?: number }
 interface Profile { id: string; name: string; models: Record<string, Setting>; fleets: Record<string, Setting>; updatedAt: number }
-interface ModelRow { key: string; name: string; providerLabel: string; maxOutputTokens: number; thinking: boolean; temperature: { min: number; max: number } | { fixed: string } | null }
+interface ModelRow { key: string; name: string; provider: string; providerLabel: string; maxOutputTokens: number; thinking: boolean; temperature: { min: number; max: number } | { fixed: string } | null }
 interface FleetRow { key: string; name: string; note: string }
 interface Payload { activeId: string | null; profiles: Profile[]; models: ModelRow[]; fleets: FleetRow[]; thinkingFloor: number; error?: string }
 
@@ -133,11 +133,13 @@ export function ModelProfiles() {
   const groups = useMemo(() => {
     const out: Array<{ label: string; rows: ModelRow[] }> = [];
     for (const r of data?.models ?? []) {
-      const g = out.find(x => x.label === r.providerLabel);
-      if (g) g.rows.push(r); else out.push({ label: r.providerLabel, rows: [r] });
+      // Local models are not a vendor; their group name is a word, so it is translated.
+      const label = r.provider === 'generic' ? tt('dash.chat.local', 'Local') : r.providerLabel;
+      const g = out.find(x => x.label === label);
+      if (g) g.rows.push(r); else out.push({ label, rows: [r] });
     }
     return out;
-  }, [data]);
+  }, [data, locale]);
 
   const isEditing = editing !== null;
   useLayoutEffect(() => {

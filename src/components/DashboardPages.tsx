@@ -2424,7 +2424,7 @@ export function CommandCentrePage() {
 
 /* ===== 2. Ava Chat ===== */
 export function AvaChatPage() {
-  useLocale();
+  const locale = useLocale();
   // ── Types ──────────────────────────────────────────────────────────────────
   type AvaMode = 'work' | 'write' | 'plan' | 'chat' | 'teach' | 'security' | 'brainstorm' | 'desktop';
   interface ChatMessage {
@@ -3295,6 +3295,34 @@ export function AvaChatPage() {
   // Full picker catalogue — mirrors the extension's ModelSelector exactly:
   // providers alphabetical by label, models sorted by name, extension display
   // labels (Kimi / GLM, not Moonshot / Zhipu), availability per BYOK key.
+  // The saved local models (Settings → Custom Model), listed as their own
+  // "Local" group as the extension's picker does. Before 8 Dec 2026 the IDE
+  // picker was built from the cloud catalogue only, so they never appeared.
+  const [localTick, setLocalTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setLocalTick((n) => n + 1);
+    window.addEventListener('ava-local-models-changed', bump);
+    return () => window.removeEventListener('ava-local-models-changed', bump);
+  }, []);
+  const localGroup = useMemo(() => {
+    void localTick;
+    if (!localStorage.getItem('ava-ide-local-baseurl')) return null;
+    let ids: string[] = [];
+    try { const v = JSON.parse(localStorage.getItem('ava-ide-local-models') || '[]'); if (Array.isArray(v)) ids = v.filter((m): m is string => typeof m === 'string' && m.trim().length > 0); } catch { /* corrupt → single model below */ }
+    const single = localStorage.getItem('ava-ide-local-model') || '';
+    if (ids.length === 0 && single) ids = [single];
+    if (ids.length === 0) return null;
+    const label = localStorage.getItem('ava-ide-local-label') || '';
+    return {
+      id: 'generic',
+      label: tt('dash.chat.local', 'Local'),
+      available: true,
+      models: ids
+        .map((id) => ({ id: `generic:${id}`, name: label && ids.length === 1 ? label : id, available: true }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  }, [localTick, locale]);
+
   const MODEL_CATALOGUE = useMemo(() => {
     const STORE = BYOK_STORE_NAMES;
     // A model is live once you hold that provider's key.
@@ -3313,8 +3341,9 @@ export function AvaChatPage() {
         };
       })
       .filter((g) => g.models.length > 0)
+      .concat(localGroup ? [localGroup] : [])
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [keyedProviders]);
+  }, [keyedProviders, localGroup]);
 
   // The chosen model has no key for its provider. Derived from the SAME
   // catalogue the picker renders, so the notice and the row can never disagree
@@ -13758,6 +13787,8 @@ function LocalModelSettings() {
     const enabled = [...enabledModels];
     if (enabled.length) localStorage.setItem('ava-ide-local-models', JSON.stringify(enabled));
     else localStorage.removeItem('ava-ide-local-models');
+    // The chat's model picker lists these (plan 2026-12-08-local-models).
+    window.dispatchEvent(new CustomEvent('ava-local-models-changed'));
     setSavedTick(t => t + 1);
     // Flash success indicator briefly
     setTimeout(() => setSavedTick(t => t + 1), 1800);
