@@ -53,7 +53,7 @@ const OTHER_PROVIDERS: { field: ProviderField; id: string; name: string; url: st
   { field: 'Zhipu', id: 'glm', name: 'GLM (Z.ai)', url: 'https://z.ai/manage-apikey/apikey-list', note: 'Open-weights coding models.' },
   { field: 'Tencent', id: 'tencent', name: 'Tencent TokenHub (Hunyuan)', url: 'https://console.tencentcloud.com/tokenhub/apikey', note: 'Pick the Singapore region before creating the key.' },
   { field: 'NVIDIA', id: 'nvidia', name: 'NVIDIA', url: 'https://build.nvidia.com/settings/api-keys', note: 'Keys start with nvapi-.' },
-  { field: 'MiniMax', id: 'minimax', name: 'MiniMax', url: 'https://platform.minimax.io/console/keys', note: 'MiniMax M3 — reads images too, 1M context.' },
+  { field: 'MiniMax', id: 'minimax', name: 'MiniMax', url: 'https://platform.minimax.io/console/keys', note: 'MiniMax M4 — reads images too, 1M context.' },
   { field: 'Xiaomi', id: 'xiaomi', name: 'Xiaomi MiMo', url: 'https://platform.xiaomimimo.com/#/console/api-keys', note: 'Use a pay-as-you-go key (sk-), not a Token Plan key.' },
 ];
 const BRAVE_URL = 'https://api-dashboard.search.brave.com/app/keys';
