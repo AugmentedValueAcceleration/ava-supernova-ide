@@ -13977,7 +13977,7 @@ function LocalServerCard({ server }: { server: LocalServerView }) {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div>
           <div style={localLabel}>{t('dash.settings.model_name')} <span style={{ color: '#6c7086', fontWeight: 400 }}>{t('dash.settings.optional_paren')}</span></div>
-          <input value={manual} onChange={e => setManual(e.target.value)} placeholder="qwen2.5-coder:7b" style={localInputStyle} spellCheck={false} />
+          <input value={manual} onChange={e => setManual(e.target.value)} placeholder="qwen3:8b" style={localInputStyle} spellCheck={false} />
           <div style={localHint}>{t('dash.settings.model_name_hint_full')} <code style={{ color: '#cdd6f4' }}>ollama list</code>).</div>
         </div>
         {chosen.length === 1 ? (
