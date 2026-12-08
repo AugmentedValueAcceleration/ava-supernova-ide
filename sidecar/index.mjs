@@ -2787,7 +2787,7 @@ async function handleInit(data) {
     // own VISION_REROUTE uses for exactly this, and it does see images.
     // Any vision-capable model this user actually holds a key for, cheapest
     // first — not just Qwen. See resolveVisionDescriber in core.
-    const visionResolved = resolveVisionDescriber(providerRegistry);
+    const visionResolved = resolveVisionDescriber(providerRegistry, resolved?.model);
 
     // Build resilient provider with fallback
     const healthTracker = new ProviderHealthTracker();
@@ -4617,7 +4617,7 @@ async function handleSetModel(data) {
     // own VISION_REROUTE uses for exactly this, and it does see images.
     // Any vision-capable model this user actually holds a key for, cheapest
     // first — not just Qwen. See resolveVisionDescriber in core.
-    const visionResolved = resolveVisionDescriber(providerRegistry);
+    const visionResolved = resolveVisionDescriber(providerRegistry, resolved.model);
 
     agent = new Agent({
       provider: resolved.provider,
