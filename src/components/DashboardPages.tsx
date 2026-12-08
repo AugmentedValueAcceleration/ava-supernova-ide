@@ -3314,7 +3314,7 @@ export function AvaChatPage() {
   const MODEL_CATALOGUE = useMemo(() => {
     const STORE = BYOK_STORE_NAMES;
     // A model is live once you hold that provider's key.
-    return Object.entries(ALL_MODELS)
+    const cloud = Object.entries(ALL_MODELS)
       .map(([id, models]) => {
         const hasKey = STORE[id] ? keyedProviders.has(STORE[id]) : false;
         const entries = models
@@ -3329,8 +3329,10 @@ export function AvaChatPage() {
         };
       })
       .filter((g) => g.models.length > 0)
-      .concat(localGroup ? [localGroup] : [])
       .sort((a, b) => a.label.localeCompare(b.label));
+    // Your own local models first, straight after the fleets, as in the
+    // extension: switching between them and your keys is one glance (his ask, 8 Dec).
+    return localGroup ? [localGroup, ...cloud] : cloud;
   }, [keyedProviders, localGroup]);
 
   // The chosen model has no key for its provider. Derived from the SAME

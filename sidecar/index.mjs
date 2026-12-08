@@ -4291,7 +4291,7 @@ async function emitLocalServers() {
   const servers = readLocalServers() ?? [];
   emit({
     event: 'local_servers',
-    servers: servers.map((s) => ({ ...s, hasApiKey: !!localServerKeys[s.baseUrl], info: readLocalServerInfo(s.baseUrl)?.models ?? [] })),
+    servers: servers.map((s) => ({ ...s, hasApiKey: !!localServerKeys[s.baseUrl], info: (readLocalServerInfo(s.baseUrl)?.models ?? []).filter((m) => m.chat !== false) })),
   });
 }
 
