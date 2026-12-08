@@ -196,8 +196,7 @@ const {
   Conversation,
   ToolRegistry,
   ProviderRegistry,
-  GenericProvider,
-  probeLocalServer, saveLocalServerInfo, readLocalServerInfo, setLocalModelContext, localModelDefinitions,
+  probeLocalServer, saveLocalServerInfo, readLocalServerInfo, setLocalModelContext, createLocalProvider,
   TaskManager,
   migrateGlobalTasksToSubfolder,
   runTaskOp,
@@ -2210,10 +2209,12 @@ async function handleInit(data) {
         // from ~/.ava/local-models.json, filled by Detect. A server never
         // probed is asked now, in the background, and re-registered.
         const localBase = config.local.baseUrl;
-        const register = () => providerRegistry.registerCustom('generic', new GenericProvider({
-          apiKey: config.local.apiKey || 'local',
+        // Ollama gets its own adapter (window sized to each request, part 2).
+        const register = () => providerRegistry.registerCustom('generic', createLocalProvider({
           baseUrl: localBase,
-          models: localModelDefinitions(localBase, localModelIds, config.local.modelLabel || undefined),
+          apiKey: config.local.apiKey || 'local',
+          modelIds: localModelIds,
+          label: config.local.modelLabel || undefined,
         }));
         register();
         if (!readLocalServerInfo(localBase)) {
