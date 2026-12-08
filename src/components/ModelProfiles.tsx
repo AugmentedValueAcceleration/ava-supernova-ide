@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
 import { tt, useLocale } from '../lib/i18n';
 import { Select } from './Select';
@@ -53,6 +53,37 @@ function fromInputs(inputs: Inputs, rangeOf: (key: string) => { min: number; max
   return { map, error: null };
 }
 
+/**
+ * The widest placeholder in each number column, measured in the boxes' own
+ * font, plus each box's own chrome (border, chevrons, padding). A fixed column
+ * cut "Default (0–2)" off, and longer in most languages ("За замовчуванням
+ * (0–2)"), so the columns size to whatever the text is.
+ */
+function fitColumns(root: HTMLElement): [number, number] {
+  const out: [number, number] = [0, 0];
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;left:-9999px;top:0';
+  document.body.appendChild(probe);
+  root.querySelectorAll<HTMLElement>('[data-profile-row]').forEach(row => {
+    [1, 2].forEach((child, i) => {
+      const box = row.children[child] as HTMLElement | undefined;
+      const input = box?.querySelector('input');
+      if (!box || !input || !input.placeholder) return;
+      const cs = getComputedStyle(input);
+      probe.style.fontFamily = cs.fontFamily;
+      probe.style.fontSize = cs.fontSize;
+      probe.style.fontWeight = cs.fontWeight;
+      probe.style.letterSpacing = cs.letterSpacing;
+      probe.textContent = input.placeholder;
+      const chrome = box.getBoundingClientRect().width - input.clientWidth;
+      const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+      out[i] = Math.max(out[i], Math.ceil(probe.getBoundingClientRect().width + pad + chrome) + 2);
+    });
+  });
+  probe.remove();
+  return out;
+}
+
 const C = {
   text: '#cdd6f4', muted: '#6c7086', secondary: '#a6adc8', red: '#f38ba8',
   border: '1px solid color-mix(in srgb, var(--accent) 12%, transparent)',
@@ -62,14 +93,16 @@ const inputStyle: CSSProperties = {
   border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)',
   background: 'rgba(10, 6, 18, 0.8)', color: C.text, fontSize: 12, fontFamily: 'monospace', outline: 'none',
 };
-const grid: CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 7rem 9rem', gap: 12, alignItems: 'start' };
+const grid: CSSProperties = { display: 'grid', gap: 12, alignItems: 'start' };
 const linkBtn = (color: string): CSSProperties => ({ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color, fontSize: 12 });
 const ghostBtn: CSSProperties = { background: 'transparent', border: C.border, borderRadius: 8, padding: '7px 12px', color: C.secondary, fontSize: 12, cursor: 'pointer' };
 const primaryBtn: CSSProperties = { background: 'var(--accent)', border: 'none', borderRadius: 8, padding: '7px 12px', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' };
 const groupLabel: CSSProperties = { fontSize: 12, fontWeight: 600, color: C.secondary, marginTop: 16 };
 
 export function ModelProfiles() {
-  useLocale();
+  const locale = useLocale();
+  const editorRef = useRef<HTMLDivElement>(null);
+  const [cols, setCols] = useState<[number, number]>([0, 0]);
   const [data, setData] = useState<Payload | null>(null);
   const [editing, setEditing] = useState<{ id?: string; name: string; models: Inputs; fleets: Inputs } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -106,6 +139,19 @@ export function ModelProfiles() {
     return out;
   }, [data]);
 
+  const isEditing = editing !== null;
+  useLayoutEffect(() => {
+    const root = editorRef.current;
+    if (!root) return;
+    const measure = () => {
+      const next = fitColumns(root);
+      setCols(prev => (prev[0] === next[0] && prev[1] === next[1] ? prev : next));
+    };
+    measure();
+    document.fonts?.ready.then(measure).catch(() => {});
+  }, [isEditing, data, locale]);
+  const gridRow: CSSProperties = { ...grid, gridTemplateColumns: `minmax(0, 1fr) max(7rem, ${cols[0]}px) max(9rem, ${cols[1]}px)` };
+
   if (!data) return null;
   const sc = getSidecar();
 
@@ -133,7 +179,7 @@ export function ModelProfiles() {
       const range = temp === 'fleet' ? { min: 0, max: 2 } : temp && 'min' in temp ? temp : null;
       const why = temp === 'fleet' ? null : temp && 'fixed' in temp ? tt(`dash.profiles.fixed.${key.split(':')[0]}`, temp.fixed) : temp === null ? tt('dash.profiles.temp_unknown', 'Not confirmed for this model yet, so it is never sent.') : null;
       return (
-        <div key={key} style={{ ...grid, padding: '8px 0', borderTop: C.border }}>
+        <div key={key} data-profile-row style={{ ...gridRow, padding: '8px 0', borderTop: C.border }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 13, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
             {(note || why) && <div style={{ fontSize: 11, color: C.muted, marginTop: 2, lineHeight: 1.35 }}>{note ?? why}</div>}
@@ -161,7 +207,7 @@ export function ModelProfiles() {
     };
 
     return (
-      <div>
+      <div ref={editorRef}>
         <input
           style={{ ...inputStyle, fontFamily: 'inherit', fontSize: 13, padding: '9px 12px', marginBottom: 14 }}
           placeholder={tt('dash.profiles.name_placeholder', 'Profile name, e.g. Precise coding')}
@@ -173,7 +219,7 @@ export function ModelProfiles() {
           {tt('dash.profiles.editor_hint', 'Leave a box empty to keep that model’s own default. Max tokens is a cap: it can lower a model’s limit, never raise it, and a thinking model never goes under {floor}, because its thinking counts against the cap.').replace('{floor}', fmt(data.thinkingFloor))}
         </div>
 
-        <div style={{ ...grid, fontSize: 10, fontWeight: 600, letterSpacing: 1.2, textTransform: 'uppercase', color: C.muted, paddingBottom: 4 }}>
+        <div style={{ ...gridRow, fontSize: 10, fontWeight: 600, letterSpacing: 1.2, textTransform: 'uppercase', color: C.muted, paddingBottom: 4 }}>
           <span />
           <span>{tt('dash.profiles.temperature', 'Temperature')}</span>
           <span>{tt('dash.profiles.max_tokens', 'Max tokens')}</span>
