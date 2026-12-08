@@ -13641,6 +13641,56 @@ export function DataExportCard() {
 
 /* ===== 9. Usage ===== */
 
+/** What a local server reported about one model (core LocalModelInfo). */
+interface LocalModelInfoView { id: string; contextLength?: number; contextSource?: 'server' | 'user'; tools?: boolean; vision?: boolean; thinking?: boolean }
+
+function indexLocalInfo(raw: unknown): Record<string, LocalModelInfoView> {
+  const out: Record<string, LocalModelInfoView> = {};
+  if (Array.isArray(raw)) for (const m of raw) if (m && typeof m.id === 'string') out[m.id] = m as LocalModelInfoView;
+  return out;
+}
+
+/**
+ * A detected model's abilities, as its server reported them. When the server
+ * cannot say how much context the model holds, the user types it once.
+ * Identical in the extension (dashboard-ui Settings.tsx).
+ */
+function LocalModelAbilities({ info, onContext }: { info?: LocalModelInfoView; onContext: (n: number | null) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const chip: React.CSSProperties = { fontSize: 10, padding: '1px 6px', borderRadius: 4, border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)', color: '#a6adc8' };
+  const fromServer = !!info?.contextLength && info.contextSource === 'server';
+  const commit = () => {
+    if (draft === null) return;
+    const n = Number(draft.replace(/[^\d]/g, ''));
+    onContext(draft.trim() === '' ? null : Number.isFinite(n) && n > 0 ? n : null);
+    setDraft(null);
+  };
+  return (
+    <>
+      {fromServer ? (
+        <span style={chip}>{tt('dash.settings.local_context', '{n} context').replace('{n}', info!.contextLength!.toLocaleString())}</span>
+      ) : (
+        <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, color: '#6c7086' }}>
+          {tt('dash.settings.local_context_ask', 'Context size (tokens):')}
+          <input
+            value={draft ?? (info?.contextLength ? String(info.contextLength) : '')}
+            onChange={e => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={e => { if (e.key === 'Enter') commit(); }}
+            inputMode="numeric"
+            placeholder="32000"
+            style={{ width: 72, padding: '1px 6px', borderRadius: 4, border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)', background: 'transparent', color: '#cdd6f4', fontSize: 10, fontFamily: 'monospace', outline: 'none' }}
+          />
+        </span>
+      )}
+      {info?.tools === true && <span style={chip}>{tt('dash.settings.local_tools', 'uses tools')}</span>}
+      {info?.tools === false && <span style={{ ...chip, border: '1px solid rgba(249,226,175,0.35)', color: '#f9e2af' }}>{tt('dash.settings.local_no_tools', 'no tools: chat only')}</span>}
+      {info?.vision && <span style={chip}>{tt('dash.settings.local_vision', 'sees images')}</span>}
+      {info?.thinking && <span style={chip}>{tt('dash.settings.local_thinking', 'thinks')}</span>}
+    </>
+  );
+}
+
 function LocalModelSettings() {
   const [baseUrl, setBaseUrl] = useState(() => localStorage.getItem('ava-ide-local-baseurl') || '');
   const [modelName, setModelName] = useState(() => localStorage.getItem('ava-ide-local-model') || '');
@@ -13657,6 +13707,8 @@ function LocalModelSettings() {
   const [enabledModels, setEnabledModels] = useState<Set<string>>(() => new Set(readSavedModels()));
   const [detecting, setDetecting] = useState(false);
   const [detectError, setDetectError] = useState('');
+  // What the server says each model can do (core probeLocalServer), by id.
+  const [localInfo, setLocalInfo] = useState<Record<string, LocalModelInfoView>>({});
 
   useEffect(() => {
     const handler = (ev: SidecarEvent) => {
@@ -13667,9 +13719,14 @@ function LocalModelSettings() {
       const found = Array.isArray(ev.models) ? ev.models : [];
       setDetectedModels(found);
       setEnabledModels(new Set(found)); // default: all ticked
+      setLocalInfo(indexLocalInfo(ev.info));
     };
+    const infoHandler = (ev: SidecarEvent) => { if (ev.event === 'local_model_info') setLocalInfo(indexLocalInfo(ev.info)); };
     getSidecar().on('local_models_detected', handler);
-    return () => getSidecar().off('local_models_detected', handler);
+    getSidecar().on('local_model_info', infoHandler);
+    const saved = localStorage.getItem('ava-ide-local-baseurl');
+    if (saved) getSidecar().localModelInfo(saved).catch(() => {});
+    return () => { getSidecar().off('local_models_detected', handler); getSidecar().off('local_model_info', infoHandler); };
   }, []);
 
   const handleDetect = () => {
@@ -13784,20 +13841,26 @@ function LocalModelSettings() {
               color: 'var(--accent)', fontSize: 11, fontWeight: 600, opacity: !baseUrl.trim() || detecting ? 0.4 : 1,
             }}
           >
-            {detecting ? 'Detecting…' : 'Detect models'}
+            {detecting ? t('dash.settings.detecting') : t('dash.settings.detect_models')}
           </button>
           {detectError && <div style={{ fontSize: 11, color: '#f87171', marginTop: 8 }}>{detectError}</div>}
           {detectedModels.length > 0 && (
             <div style={{ marginTop: 8 }}>
               <div style={{ fontSize: 10, color: '#6c7086', marginBottom: 6 }}>
-                Found {detectedModels.length} — tick the ones to show in the picker:
+                {tt('dash.settings.detect_found', 'Found {n} — tick the ones to show in the picker:').replace('{n}', String(detectedModels.length))}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 180, overflowY: 'auto', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)', background: 'rgba(10,6,18,0.8)', padding: 8 }}>
                 {detectedModels.map(id => (
-                  <label key={id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
+                  <div key={id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4, fontSize: 12 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                     <input type="checkbox" checked={enabledModels.has(id)} onChange={() => toggleEnabledModel(id)} />
                     <span style={{ fontFamily: 'monospace', color: '#cdd6f4' }}>{id}</span>
                   </label>
+                  <LocalModelAbilities
+                    info={localInfo[id]}
+                    onContext={n => { getSidecar().setLocalModelContext(baseUrl.trim(), id, n).catch(() => {}); }}
+                  />
+                  </div>
                 ))}
               </div>
             </div>

@@ -154,6 +154,8 @@ export interface SidecarEvent {
   profile?: Record<string, unknown>;
   // local_models_detected — response to detect_local_models (Custom Model card).
   models?: string[];
+  /** local_models_detected / local_model_info: what a local server reported per model (core LocalModelInfo). */
+  info?: Array<{ id: string; contextLength?: number; contextSource?: 'server' | 'user'; tools?: boolean; vision?: boolean; thinking?: boolean; chat?: boolean }>;
   // Design Studio bridge — the `design_tool` event carries the command Ava's
   // design_* tool wants the canvas to run; `asset_forge_result` carries the
   // matted PNG (dataUrl) + the raw generated URL (rawUrl) back from the pipeline.
@@ -657,6 +659,16 @@ export class SidecarManager {
    */
   async detectLocalModels(baseUrl: string, apiKey?: string): Promise<void> {
     await this.send({ cmd: 'detect_local_models', baseUrl, apiKey });
+  }
+
+  /** What ~/.ava/local-models.json knows about a server's models → 'local_model_info'. */
+  async localModelInfo(baseUrl: string): Promise<void> {
+    await this.send({ cmd: 'local_model_info', baseUrl });
+  }
+
+  /** The user's context length for a model whose server cannot report one (null clears it). */
+  async setLocalModelContext(baseUrl: string, modelId: string, contextLength: number | null): Promise<void> {
+    await this.send({ cmd: 'set_local_model_context', baseUrl, modelId, contextLength });
   }
 
   /**

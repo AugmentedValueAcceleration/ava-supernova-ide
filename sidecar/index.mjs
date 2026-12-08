@@ -197,7 +197,7 @@ const {
   ToolRegistry,
   ProviderRegistry,
   GenericProvider,
-  listOpenAICompatibleModels,
+  probeLocalServer, saveLocalServerInfo, readLocalServerInfo, setLocalModelContext, localModelDefinitions,
   TaskManager,
   migrateGlobalTasksToSubfolder,
   runTaskOp,
@@ -2206,24 +2206,22 @@ async function handleInit(data) {
 
     if (config.local?.baseUrl && localModelIds.length > 0) {
       try {
-        // A custom display label only applies to a single registered model;
-        // a detected library shows each model by its own id.
-        const singleLabel = config.local.modelLabel && localModelIds.length === 1 ? config.local.modelLabel : undefined;
-        const localModels = localModelIds.map((id) => ({
-          id,
-          name: singleLabel || id,
-          provider: 'generic',
-          contextWindow: 32000,
-          maxOutputTokens: 4096,
-          supportsToolCalls: true,
-          supportsStreaming: true,
-        }));
-        const localProvider = new GenericProvider({
+        // What each model really is (context, tools, vision, thinking) comes
+        // from ~/.ava/local-models.json, filled by Detect. A server never
+        // probed is asked now, in the background, and re-registered.
+        const localBase = config.local.baseUrl;
+        const register = () => providerRegistry.registerCustom('generic', new GenericProvider({
           apiKey: config.local.apiKey || 'local',
-          baseUrl: config.local.baseUrl,
-          models: localModels,
-        });
-        providerRegistry.registerCustom('generic', localProvider);
+          baseUrl: localBase,
+          models: localModelDefinitions(localBase, localModelIds, config.local.modelLabel || undefined),
+        }));
+        register();
+        if (!readLocalServerInfo(localBase)) {
+          probeLocalServer(localBase, config.local.apiKey || undefined)
+            .then(saveLocalServerInfo)
+            .then(() => { register(); emit({ event: 'info', message: `Local models probed @ ${localBase}` }); })
+            .catch(() => { /* server not running yet — defaults stand until Detect */ });
+        }
         emit({ event: 'info', message: `Local provider registered: ${localModelIds.length} model(s) @ ${config.local.baseUrl}` });
       } catch (err) {
         emit({ event: 'info', message: `Local provider error: ${err.message}` });
@@ -4283,8 +4281,11 @@ async function detectLocalModels({ baseUrl, apiKey }) {
     return;
   }
   try {
-    const models = await listOpenAICompatibleModels(String(baseUrl), apiKey ? String(apiKey) : undefined);
-    emit({ event: 'local_models_detected', models });
+    // What each model can do, kept in ~/.ava for every Ava app.
+    const probed = await saveLocalServerInfo(await probeLocalServer(String(baseUrl), apiKey ? String(apiKey) : undefined));
+    // Embedding-only models cannot chat, so they are not offered.
+    const chat = probed.models.filter((m) => m.chat !== false);
+    emit({ event: 'local_models_detected', models: chat.map((m) => m.id), info: chat });
   } catch (err) {
     emit({ event: 'local_models_detected', models: [], error: err?.message || 'Could not reach that endpoint.' });
   }
@@ -4796,6 +4797,14 @@ rl.on('line', async (line) => {
       break;
     case 'detect_local_models':
       detectLocalModels(data).catch((err) => emit({ event: 'local_models_detected', models: [], error: err?.message || 'detect failed' }));
+      break;
+    case 'local_model_info':
+      emit({ event: 'local_model_info', info: data.baseUrl ? readLocalServerInfo(String(data.baseUrl))?.models ?? [] : [] });
+      break;
+    case 'set_local_model_context':
+      setLocalModelContext(String(data.baseUrl || ''), String(data.modelId || ''), typeof data.contextLength === 'number' ? data.contextLength : null)
+        .then(() => emit({ event: 'local_model_info', info: readLocalServerInfo(String(data.baseUrl || ''))?.models ?? [] }))
+        .catch((err) => emit({ event: 'info', message: `Local model context not saved: ${err?.message}` }));
       break;
     // Grade one open lesson answer on the user's chosen model. Every path
     // inside emits, so the player is never left waiting on a reply that
