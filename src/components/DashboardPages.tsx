@@ -67,7 +67,8 @@ import { buildPaletteDirective, filterPaletteActions, type PaletteTool, type Pal
 import { keyedFields, getProviderKeys, testAndSaveProviderKey, setProviderKey, type ProviderField } from '../lib/provider-keys';
 import { buildSidecarConfig, hasChatCapability, restartSidecar } from '../lib/sidecar-boot';
 import { syncSharedSettings } from '../lib/shared-settings';
-import { loadVault, saveVault, getLocalModelKey, setLocalModelKey } from '../lib/keychain';
+import { loadVault, saveVault } from '../lib/keychain';
+import { useLocalServers, setLocalServerKey, type LocalServerView } from '../lib/local-servers';
 import { ensureDataHome } from '../lib/data-root';
 import { useModeAvailability, modeSubtitle, isModeListed } from '../lib/mode-availability';
 import { getSidecar, type SidecarEvent, type SidecarConfig } from '../lib/sidecar';
@@ -3298,30 +3299,17 @@ export function AvaChatPage() {
   // The saved local models (Settings → Custom Model), listed as their own
   // "Local" group as the extension's picker does. Before 8 Dec 2026 the IDE
   // picker was built from the cloud catalogue only, so they never appeared.
-  const [localTick, setLocalTick] = useState(0);
-  useEffect(() => {
-    const bump = () => setLocalTick((n) => n + 1);
-    window.addEventListener('ava-local-models-changed', bump);
-    return () => window.removeEventListener('ava-local-models-changed', bump);
-  }, []);
+  // Every server's models (part 6), from the list the sidecar keeps current.
+  const localServers = useLocalServers();
   const localGroup = useMemo(() => {
-    void localTick;
-    if (!localStorage.getItem('ava-ide-local-baseurl')) return null;
-    let ids: string[] = [];
-    try { const v = JSON.parse(localStorage.getItem('ava-ide-local-models') || '[]'); if (Array.isArray(v)) ids = v.filter((m): m is string => typeof m === 'string' && m.trim().length > 0); } catch { /* corrupt → single model below */ }
-    const single = localStorage.getItem('ava-ide-local-model') || '';
-    if (ids.length === 0 && single) ids = [single];
-    if (ids.length === 0) return null;
-    const label = localStorage.getItem('ava-ide-local-label') || '';
-    return {
-      id: 'generic',
-      label: tt('dash.chat.local', 'Local'),
-      available: true,
-      models: ids
-        .map((id) => ({ id: `generic:${id}`, name: label && ids.length === 1 ? label : id, available: true }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    };
-  }, [localTick, locale]);
+    const seen = new Set<string>();
+    const models = localServers
+      .flatMap((s) => s.models.map((id) => ({ id: `generic:${id}`, name: s.label && s.models.length === 1 ? s.label : id, available: true })))
+      .filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (models.length === 0) return null;
+    return { id: 'generic', label: tt('dash.chat.local', 'Local'), available: true, models };
+  }, [localServers, locale]);
 
   const MODEL_CATALOGUE = useMemo(() => {
     const STORE = BYOK_STORE_NAMES;
@@ -13720,105 +13708,79 @@ function LocalModelAbilities({ info, onContext }: { info?: LocalModelInfoView; o
   );
 }
 
-function LocalModelSettings() {
-  const [baseUrl, setBaseUrl] = useState(() => localStorage.getItem('ava-ide-local-baseurl') || '');
-  const [modelName, setModelName] = useState(() => localStorage.getItem('ava-ide-local-model') || '');
-  // The key is in the shared keychain (lib/keychain.ts), not localStorage.
-  const [apiKey, setApiKey] = useState(() => getLocalModelKey());
-  const [modelLabel, setModelLabel] = useState(() => localStorage.getItem('ava-ide-local-label') || '');
-  const [savedTick, setSavedTick] = useState(0);
-  // Detect: the models the endpoint reports via GET /models, and which the user
-  // has ticked to surface in the picker (all ticked by default).
-  const readSavedModels = (): string[] => {
-    try { const v = JSON.parse(localStorage.getItem('ava-ide-local-models') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
-  };
-  const [detectedModels, setDetectedModels] = useState<string[]>(() => readSavedModels());
-  const [enabledModels, setEnabledModels] = useState<Set<string>>(() => new Set(readSavedModels()));
-  const [detecting, setDetecting] = useState(false);
-  const [detectError, setDetectError] = useState('');
-  // What the server says each model can do (core probeLocalServer), by id.
-  const [localInfo, setLocalInfo] = useState<Record<string, LocalModelInfoView>>({});
+/* ── Custom Model: your local model servers (plan 2026-12-08-local-models, part 6) ──
+ * Several servers at once. Opening the section looks on the usual ports of
+ * this machine (the sidecar does it; nothing leaves the machine) and offers
+ * what is running, one click to add. Each saved server has its models ticked,
+ * their abilities shown and a Test that sends one real message and times it.
+ * The list is ~/.ava/local-servers.json, shared with the extension; the
+ * sidecar watches it, so a change takes effect without a restart. Mirrors
+ * the extension's dashboard-ui components/LocalServers.tsx. */
+
+type FoundLocalServer = NonNullable<SidecarEvent['found']>[number];
+type LocalTest = NonNullable<SidecarEvent['test']>;
+
+const sameLocalUrl = (a: string, b: string) => a.trim().replace(/\/+$/, '') === b.trim().replace(/\/+$/, '');
+const localInputStyle: React.CSSProperties = {
+  width: '100%', padding: '7px 10px', borderRadius: 6,
+  border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)',
+  background: 'rgba(10, 6, 18, 0.8)', color: '#cdd6f4',
+  fontSize: 12, fontFamily: 'monospace', outline: 'none',
+};
+const localQuietBtn = (disabled: boolean): React.CSSProperties => ({
+  padding: '6px 14px', borderRadius: 6, cursor: disabled ? 'default' : 'pointer',
+  border: '1px solid color-mix(in srgb, var(--accent) 40%, transparent)', background: 'color-mix(in srgb, var(--accent) 10%, transparent)',
+  color: 'var(--accent)', fontSize: 11, fontWeight: 600, opacity: disabled ? 0.4 : 1, whiteSpace: 'nowrap',
+});
+const localLabel: React.CSSProperties = { fontSize: 11, fontWeight: 500, color: '#cdd6f4', marginBottom: 4 };
+const localHint: React.CSSProperties = { fontSize: 10, color: '#6c7086', marginTop: 4 };
+
+function localDetectError(ev: SidecarEvent): string {
+  if (ev.errorCode === 'no_url') return tt('dash.settings.local_enter_url', 'Enter the server’s address first.');
+  const base = tt('dash.settings.local_unreachable', 'Could not reach that server.');
+  return ev.error ? `${base} (${ev.error})` : base;
+}
+
+function LocalServersSettings() {
+  useLocale();
+  const servers = useLocalServers();
+  const [found, setFound] = useState<FoundLocalServer[] | null>(null);
+  const [looking, setLooking] = useState(true);
+  const [address, setAddress] = useState('');
+  // Servers being added: detected first, then saved with every model ticked.
+  const [adding, setAddingState] = useState<Record<string, string>>({});
+  const addingRef = useRef<Record<string, string>>({});
+  const setAdding = (next: Record<string, string>) => { addingRef.current = next; setAddingState(next); };
 
   useEffect(() => {
-    const handler = (ev: SidecarEvent) => {
-      if (ev.event !== 'local_models_detected') return;
-      setDetecting(false);
-      if (ev.error) { setDetectError(ev.error); return; }
-      setDetectError('');
-      const found = Array.isArray(ev.models) ? ev.models : [];
-      setDetectedModels(found);
-      setEnabledModels(new Set(found)); // default: all ticked
-      setLocalInfo(indexLocalInfo(ev.info));
+    const sidecar = getSidecar();
+    const onFound = (ev: SidecarEvent) => { setFound(Array.isArray(ev.found) ? ev.found : []); setLooking(false); };
+    const onDetected = (ev: SidecarEvent) => {
+      const key = Object.keys(addingRef.current).find(k => sameLocalUrl(k, ev.baseUrl ?? ''));
+      if (!key) return;
+      const next = { ...addingRef.current };
+      if (ev.errorCode || !Array.isArray(ev.models)) next[key] = localDetectError(ev);
+      else {
+        delete next[key];
+        sidecar.saveLocalServer({ baseUrl: key, models: ev.models }).catch(() => {});
+      }
+      setAdding(next);
     };
-    const infoHandler = (ev: SidecarEvent) => { if (ev.event === 'local_model_info') setLocalInfo(indexLocalInfo(ev.info)); };
-    getSidecar().on('local_models_detected', handler);
-    getSidecar().on('local_model_info', infoHandler);
-    const saved = localStorage.getItem('ava-ide-local-baseurl');
-    if (saved) getSidecar().localModelInfo(saved).catch(() => {});
-    return () => { getSidecar().off('local_models_detected', handler); getSidecar().off('local_model_info', infoHandler); };
+    sidecar.on('local_servers_found', onFound);
+    sidecar.on('local_models_detected', onDetected);
+    sidecar.listLocalServers().catch(() => {});
+    sidecar.findLocalServers().catch(() => setLooking(false));
+    return () => { sidecar.off('local_servers_found', onFound); sidecar.off('local_models_detected', onDetected); };
   }, []);
 
-  const handleDetect = () => {
-    if (!baseUrl.trim()) return;
-    setDetecting(true);
-    setDetectError('');
-    getSidecar().detectLocalModels(baseUrl.trim(), apiKey.trim() || undefined).catch((e) => {
-      setDetecting(false);
-      setDetectError(e?.message || 'Could not reach the sidecar.');
-    });
+  const lookAgain = () => { setLooking(true); getSidecar().findLocalServers().catch(() => setLooking(false)); };
+  const add = (baseUrl: string) => {
+    const url = baseUrl.trim();
+    if (!url) return;
+    setAdding({ ...addingRef.current, [url]: '' });
+    getSidecar().detectLocalModels(url).catch(() => {});
   };
-
-  const toggleEnabledModel = (id: string) => {
-    setEnabledModels(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  };
-
-  const save = () => {
-    if (baseUrl.trim()) localStorage.setItem('ava-ide-local-baseurl', baseUrl.trim());
-    else localStorage.removeItem('ava-ide-local-baseurl');
-    if (modelName.trim()) localStorage.setItem('ava-ide-local-model', modelName.trim());
-    else localStorage.removeItem('ava-ide-local-model');
-    void setLocalModelKey(apiKey);
-    if (modelLabel.trim()) localStorage.setItem('ava-ide-local-label', modelLabel.trim());
-    else localStorage.removeItem('ava-ide-local-label');
-    const enabled = [...enabledModels];
-    if (enabled.length) localStorage.setItem('ava-ide-local-models', JSON.stringify(enabled));
-    else localStorage.removeItem('ava-ide-local-models');
-    // The chat's model picker lists these (plan 2026-12-08-local-models).
-    window.dispatchEvent(new CustomEvent('ava-local-models-changed'));
-    setSavedTick(t => t + 1);
-    // Flash success indicator briefly
-    setTimeout(() => setSavedTick(t => t + 1), 1800);
-  };
-
-  const clear = () => {
-    setBaseUrl('');
-    setModelName('');
-    setApiKey('');
-    setModelLabel('');
-    setDetectedModels([]);
-    setEnabledModels(new Set());
-    setDetectError('');
-    localStorage.removeItem('ava-ide-local-baseurl');
-    localStorage.removeItem('ava-ide-local-model');
-    void setLocalModelKey('');
-    localStorage.removeItem('ava-ide-local-label');
-    localStorage.removeItem('ava-ide-local-models');
-    setSavedTick(t => t + 1);
-  };
-
-  const isConfigured = !!(baseUrl.trim() && (enabledModels.size > 0 || modelName.trim()));
-  const justSaved = savedTick % 2 === 1;
-
-  const inputStyle: React.CSSProperties = {
-    width: '100%', padding: '7px 10px', borderRadius: 6,
-    border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)',
-    background: 'rgba(10, 6, 18, 0.8)', color: '#cdd6f4',
-    fontSize: 12, fontFamily: 'monospace', outline: 'none',
-  };
+  const notSaved = (found ?? []).filter(f => !servers.some(s => sameLocalUrl(s.baseUrl, f.baseUrl)));
 
   return (
     <div style={{
@@ -13830,7 +13792,7 @@ function LocalModelSettings() {
         <div style={{ flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: '#cdd6f4' }}>{t('dash.settings.custom_model_title')}</div>
-            {isConfigured && (
+            {servers.some(s => s.models.length > 0) && (
               <span style={{
                 fontSize: 9, fontWeight: 700, padding: '2px 7px', borderRadius: 6,
                 background: 'rgba(166, 227, 161, 0.10)', color: '#a6e3a1',
@@ -13838,132 +13800,63 @@ function LocalModelSettings() {
               }}>{t('dash.settings.configured_badge')}</span>
             )}
           </div>
-          <div style={{ fontSize: 11, color: '#6c7086', marginTop: 2, lineHeight: 1.5 }}>
-            {t('dash.settings.custom_model_desc')}
-          </div>
+          <div style={{ fontSize: 11, color: '#6c7086', marginTop: 2, lineHeight: 1.5 }}>{t('dash.settings.custom_model_desc')}</div>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <div style={{ gridColumn: '1 / span 2' }}>
-          <div style={{ fontSize: 11, fontWeight: 500, color: '#cdd6f4', marginBottom: 4 }}>{t('dash.settings.base_url')}</div>
-          <input
-            value={baseUrl}
-            onChange={e => setBaseUrl(e.target.value)}
-            placeholder="http://localhost:11434/v1"
-            style={inputStyle}
-            spellCheck={false}
-          />
-          <div style={{ fontSize: 10, color: '#6c7086', marginTop: 4 }}>
-            Ollama: <code style={{ color: '#cdd6f4' }}>http://localhost:11434/v1</code>. LM Studio: <code style={{ color: '#cdd6f4' }}>http://localhost:1234/v1</code>.
-            {' '}{t('dash.settings.base_url_hint_remote')}: <code style={{ color: '#cdd6f4' }}>https://your-host/v1</code>.
-          </div>
-        </div>
-
-        {/* Detect — list the models the endpoint is serving (GET /models) so the
-            user picks from their library instead of typing each name. */}
-        <div style={{ gridColumn: '1 / span 2' }}>
-          <button
-            onClick={handleDetect}
-            disabled={!baseUrl.trim() || detecting}
-            style={{
-              padding: '6px 14px', borderRadius: 6, cursor: baseUrl.trim() && !detecting ? 'pointer' : 'default',
-              border: '1px solid color-mix(in srgb, var(--accent) 40%, transparent)', background: 'color-mix(in srgb, var(--accent) 10%, transparent)',
-              color: 'var(--accent)', fontSize: 11, fontWeight: 600, opacity: !baseUrl.trim() || detecting ? 0.4 : 1,
-            }}
-          >
-            {detecting ? t('dash.settings.detecting') : t('dash.settings.detect_models')}
+      {/* Running on this machine, not yet added */}
+      <div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+          <div style={{ ...localLabel, marginBottom: 0 }}>{tt('dash.settings.local_found_title', 'Running on this computer')}</div>
+          <span style={{ flex: 1 }} />
+          <button onClick={lookAgain} disabled={looking} style={{ background: 'none', border: 'none', color: '#6c7086', fontSize: 10, cursor: looking ? 'default' : 'pointer', opacity: looking ? 0.4 : 1 }}>
+            {looking ? tt('dash.settings.local_looking', 'Looking…') : tt('dash.settings.local_look_again', 'Look again')}
           </button>
-          {detectError && <div style={{ fontSize: 11, color: '#f87171', marginTop: 8 }}>{detectError}</div>}
-          {detectedModels.length > 0 && (
-            <div style={{ marginTop: 8 }}>
-              <div style={{ fontSize: 10, color: '#6c7086', marginBottom: 6 }}>
-                {tt('dash.settings.detect_found', 'Found {n} — tick the ones to show in the picker:').replace('{n}', String(detectedModels.length))}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 180, overflowY: 'auto', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)', background: 'rgba(10,6,18,0.8)', padding: 8 }}>
-                {detectedModels.map(id => (
-                  <div key={id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4, fontSize: 12 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                    <input type="checkbox" checked={enabledModels.has(id)} onChange={() => toggleEnabledModel(id)} />
-                    <span style={{ fontFamily: 'monospace', color: '#cdd6f4' }}>{id}</span>
-                  </label>
-                  <LocalModelAbilities
-                    info={localInfo[id]}
-                    onContext={n => { getSidecar().setLocalModelContext(baseUrl.trim(), id, n).catch(() => {}); }}
-                  />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
-
-        <div>
-          <div style={{ fontSize: 11, fontWeight: 500, color: '#cdd6f4', marginBottom: 4 }}>{t('dash.settings.model_name')} <span style={{ color: '#6c7086', fontWeight: 400 }}>{t('dash.settings.optional_paren')}</span></div>
-          <input
-            value={modelName}
-            onChange={e => setModelName(e.target.value)}
-            placeholder="qwen2.5-coder:7b"
-            style={inputStyle}
-            spellCheck={false}
-          />
-          <div style={{ fontSize: 10, color: '#6c7086', marginTop: 4 }}>
-            {t('dash.settings.model_name_hint_full')} <code style={{ color: '#cdd6f4' }}>ollama list</code>).
+        {!looking && notSaved.length === 0 && (
+          <div style={{ fontSize: 10, color: '#6c7086' }}>
+            {(found?.length ?? 0) > 0
+              ? tt('dash.settings.local_found_all_added', 'Every server running here is added.')
+              : tt('dash.settings.local_found_none', 'No model server found on the usual ports. Start Ollama or LM Studio, then look again.')}
           </div>
-        </div>
-
-        <div>
-          <div style={{ fontSize: 11, fontWeight: 500, color: '#cdd6f4', marginBottom: 4 }}>{t('dash.settings.display_name')} <span style={{ color: '#6c7086', fontWeight: 400 }}>{t('dash.settings.optional_paren')}</span></div>
-          <input
-            value={modelLabel}
-            onChange={e => setModelLabel(e.target.value)}
-            placeholder={t('dash.settings.display_name_placeholder')}
-            style={inputStyle}
-            spellCheck={false}
-          />
-          <div style={{ fontSize: 10, color: '#6c7086', marginTop: 4 }}>
-            {t('dash.settings.display_name_hint')}
-          </div>
-        </div>
-
-        <div style={{ gridColumn: '1 / span 2' }}>
-          <div style={{ fontSize: 11, fontWeight: 500, color: '#cdd6f4', marginBottom: 4 }}>{t('dash.settings.api_key')} <span style={{ color: '#6c7086', fontWeight: 400 }}>{t('dash.settings.api_key_optional')}</span></div>
-          <input
-            type="password"
-            value={apiKey}
-            onChange={e => setApiKey(e.target.value)}
-            placeholder={t('dash.settings.api_key_empty_placeholder')}
-            style={inputStyle}
-            spellCheck={false}
-            autoComplete="off"
-          />
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>
-        <button
-          onClick={save}
-          style={{
-            padding: '7px 16px', borderRadius: 6, border: 'none',
-            background: 'linear-gradient(135deg, var(--accent), #7c3aed)',
-            color: '#fff', fontSize: 11, fontWeight: 600, cursor: 'pointer',
-          }}
-        >
-          {justSaved ? t('dash.settings.saved_check') : t('dash.settings.save')}
-        </button>
-        {(baseUrl || modelName || apiKey || modelLabel) && (
-          <button
-            onClick={clear}
-            style={{
-              padding: '7px 14px', borderRadius: 6,
-              border: '1px solid rgba(248,113,113,0.30)',
-              background: 'transparent', color: '#f87171',
-              fontSize: 11, fontWeight: 500, cursor: 'pointer',
-            }}
-          >
-            {t('dash.settings.remove')}
-          </button>
         )}
+        {notSaved.map(f => {
+          const busy = f.baseUrl in adding && !adding[f.baseUrl];
+          return (
+            <div key={f.baseUrl} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, padding: '6px 10px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)', background: 'rgba(10,6,18,0.8)', fontSize: 12 }}>
+              <span style={{ fontWeight: 600, color: '#cdd6f4' }}>{f.name}</span>
+              <span style={{ fontFamily: 'monospace', color: '#6c7086' }}>{f.baseUrl}</span>
+              <span style={{ fontSize: 10, color: '#6c7086' }}>{tt('dash.settings.local_models_count', '{n} models').replace('{n}', String(f.models.length))}</span>
+              <span style={{ flex: 1 }} />
+              {adding[f.baseUrl] ? <span style={{ fontSize: 10, color: '#f87171' }}>{adding[f.baseUrl]}</span> : null}
+              <button onClick={() => add(f.baseUrl)} disabled={busy} style={localQuietBtn(busy)}>
+                {busy ? tt('dash.settings.local_adding', 'Adding…') : tt('dash.settings.local_add', 'Add')}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Saved servers */}
+      {servers.map(s => <LocalServerCard key={s.baseUrl} server={s} />)}
+
+      {/* Any other server, on this machine or elsewhere */}
+      <div>
+        <div style={localLabel}>{tt('dash.settings.local_add_by_address', 'Add a server by its address')}</div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input value={address} onChange={e => setAddress(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && address.trim()) { add(address); setAddress(''); } }} placeholder="http://localhost:11434/v1" spellCheck={false} style={localInputStyle} />
+          <button onClick={() => { add(address); setAddress(''); }} disabled={!address.trim()} style={localQuietBtn(!address.trim())}>{tt('dash.settings.local_add', 'Add')}</button>
+        </div>
+        {Object.entries(adding).filter(([url, err]) => err && !(found ?? []).some(f => sameLocalUrl(f.baseUrl, url))).map(([url, err]) => (
+          <div key={url} style={{ fontSize: 11, color: '#f87171', marginTop: 4 }}><span style={{ fontFamily: 'monospace' }}>{url}</span>: {err}</div>
+        ))}
+        <div style={localHint}>
+          Ollama: <code style={{ color: '#cdd6f4' }}>http://localhost:11434/v1</code>. LM Studio: <code style={{ color: '#cdd6f4' }}>http://localhost:1234/v1</code>.
+          {' '}{t('dash.settings.base_url_hint_remote')}: <code style={{ color: '#cdd6f4' }}>https://your-host/v1</code>.
+        </div>
+      </div>
+
+      <div style={{ display: 'flex' }}>
         <span style={{ flex: 1 }} />
         <a
           href="https://ollama.com/download"
@@ -13976,6 +13869,150 @@ function LocalModelSettings() {
           {t('dash.settings.get_ollama')}
         </a>
       </div>
+    </div>
+  );
+}
+
+/** One saved server: its models (ticked = in the picker), their abilities and a Test each. */
+function LocalServerCard({ server }: { server: LocalServerView }) {
+  const [models, setModels] = useState<string[]>(() => [...new Set([...server.models, ...server.info.map(i => i.id)])]);
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set(server.models));
+  const [info, setInfo] = useState<Record<string, LocalModelInfoView>>(() => indexLocalInfo(server.info));
+  const [label, setLabel] = useState(server.label ?? '');
+  const [manual, setManual] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [detecting, setDetecting] = useState(false);
+  const [error, setError] = useState('');
+  const [savedTick, setSavedTick] = useState(0);
+  const [tests, setTests] = useState<Record<string, LocalTest | 'running'>>({});
+  const tickedRef = useRef(ticked);
+  tickedRef.current = ticked;
+
+  // A save here (or in the extension) sends the list again: take what is now saved.
+  useEffect(() => {
+    setTicked(new Set(server.models));
+    setLabel(server.label ?? '');
+    setInfo(indexLocalInfo(server.info));
+    setModels(prev => [...new Set([...prev, ...server.models, ...server.info.map(i => i.id)])]);
+  }, [server]);
+
+  useEffect(() => {
+    const sidecar = getSidecar();
+    const onDetected = (ev: SidecarEvent) => {
+      if (!sameLocalUrl(ev.baseUrl ?? '', server.baseUrl)) return;
+      setDetecting(false);
+      if (ev.errorCode) { setError(localDetectError(ev)); return; }
+      setError('');
+      const ids = Array.isArray(ev.models) ? ev.models : [];
+      setModels(prev => [...new Set([...ids, ...prev.filter(m => tickedRef.current.has(m))])]);
+      setInfo(indexLocalInfo(ev.info));
+    };
+    const onTested = (ev: SidecarEvent) => {
+      if (!sameLocalUrl(ev.baseUrl ?? '', server.baseUrl) || !ev.modelId || !ev.test) return;
+      setTests(prev => ({ ...prev, [ev.modelId!]: ev.test! }));
+    };
+    sidecar.on('local_models_detected', onDetected);
+    sidecar.on('local_model_tested', onTested);
+    return () => { sidecar.off('local_models_detected', onDetected); sidecar.off('local_model_tested', onTested); };
+  }, [server.baseUrl]);
+
+  const toggle = (id: string) => setTicked(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const detect = () => { setDetecting(true); setError(''); getSidecar().detectLocalModels(server.baseUrl, apiKey.trim() || undefined).catch(() => setDetecting(false)); };
+  const test = (id: string) => { setTests(prev => ({ ...prev, [id]: 'running' })); getSidecar().testLocalModel(server.baseUrl, id).catch(() => {}); };
+  const chosen = [...ticked, ...(manual.trim() && !ticked.has(manual.trim()) ? [manual.trim()] : [])];
+  const save = async () => {
+    // The key first: the sidecar registers again as soon as the list changes.
+    if (apiKey.trim()) await setLocalServerKey(server.baseUrl, apiKey.trim()).catch(() => {});
+    await getSidecar().saveLocalServer({ baseUrl: server.baseUrl, models: chosen, label: chosen.length === 1 ? label.trim() || undefined : undefined }).catch(() => {});
+    setManual('');
+    setApiKey('');
+    setSavedTick(n => n + 1);
+    setTimeout(() => setSavedTick(n => n + 1), 1800);
+  };
+  const remove = async () => {
+    await setLocalServerKey(server.baseUrl, null).catch(() => {});
+    await getSidecar().removeLocalServer(server.baseUrl).catch(() => {});
+  };
+
+  return (
+    <div style={{ borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#cdd6f4' }}>{server.baseUrl}</span>
+        <span style={{ flex: 1 }} />
+        <button onClick={detect} disabled={detecting} style={localQuietBtn(detecting)}>
+          {detecting ? t('dash.settings.detecting') : t('dash.settings.detect_models')}
+        </button>
+        <button onClick={() => { void remove(); }} style={{ padding: '6px 14px', borderRadius: 6, border: '1px solid rgba(248,113,113,0.30)', background: 'transparent', color: '#f87171', fontSize: 11, fontWeight: 500, cursor: 'pointer' }}>
+          {t('dash.settings.remove')}
+        </button>
+      </div>
+      {error && <div style={{ fontSize: 11, color: '#f87171' }}>{error}</div>}
+
+      {models.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 220, overflowY: 'auto', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)', background: 'rgba(10,6,18,0.8)', padding: 8 }}>
+          {models.map(id => {
+            const r = tests[id];
+            return (
+              <div key={id} style={{ fontSize: 12 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={ticked.has(id)} onChange={() => toggle(id)} />
+                    <span style={{ fontFamily: 'monospace', color: '#cdd6f4' }}>{id}</span>
+                  </label>
+                  <LocalModelAbilities info={info[id]} onContext={n => { getSidecar().setLocalModelContext(server.baseUrl, id, n).catch(() => {}); }} />
+                  <span style={{ flex: 1 }} />
+                  <button onClick={() => test(id)} disabled={r === 'running'} style={{ padding: '1px 8px', borderRadius: 4, border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)', background: 'transparent', color: '#a6adc8', fontSize: 10, cursor: r === 'running' ? 'default' : 'pointer', opacity: r === 'running' ? 0.4 : 1 }}>
+                    {r === 'running' ? tt('dash.settings.local_testing', 'Testing…') : tt('dash.settings.local_test', 'Test')}
+                  </button>
+                </div>
+                {r && r !== 'running' && <LocalTestLine result={r} />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div>
+          <div style={localLabel}>{t('dash.settings.model_name')} <span style={{ color: '#6c7086', fontWeight: 400 }}>{t('dash.settings.optional_paren')}</span></div>
+          <input value={manual} onChange={e => setManual(e.target.value)} placeholder="qwen2.5-coder:7b" style={localInputStyle} spellCheck={false} />
+          <div style={localHint}>{t('dash.settings.model_name_hint_full')} <code style={{ color: '#cdd6f4' }}>ollama list</code>).</div>
+        </div>
+        {chosen.length === 1 ? (
+          <div>
+            <div style={localLabel}>{t('dash.settings.display_name')} <span style={{ color: '#6c7086', fontWeight: 400 }}>{t('dash.settings.optional_paren')}</span></div>
+            <input value={label} onChange={e => setLabel(e.target.value)} placeholder={t('dash.settings.display_name_placeholder')} style={localInputStyle} spellCheck={false} />
+            <div style={localHint}>{t('dash.settings.display_name_hint')}</div>
+          </div>
+        ) : <div />}
+        <div style={{ gridColumn: '1 / span 2' }}>
+          <div style={localLabel}>{t('dash.settings.api_key')} <span style={{ color: '#6c7086', fontWeight: 400 }}>{t('dash.settings.api_key_optional')}</span></div>
+          <input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={server.hasApiKey ? t('dash.settings.api_key_saved_placeholder') : t('dash.settings.api_key_empty_placeholder')} style={localInputStyle} spellCheck={false} autoComplete="off" />
+        </div>
+      </div>
+
+      <div>
+        <button
+          onClick={() => { void save(); }}
+          style={{ padding: '7px 16px', borderRadius: 6, border: 'none', background: 'linear-gradient(135deg, var(--accent), #7c3aed)', color: '#fff', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}
+        >
+          {savedTick % 2 === 1 ? t('dash.settings.saved_check') : t('dash.settings.save')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LocalTestLine({ result }: { result: LocalTest }) {
+  const style: React.CSSProperties = { fontSize: 10, marginTop: 2, paddingLeft: 24 };
+  if (!result.ok) return <div style={{ ...style, color: '#f87171' }}>{tt('dash.settings.local_test_failed', 'No answer: {e}').replace('{e}', result.error ?? '')}</div>;
+  const first = (result.firstTokenSeconds ?? 0).toFixed(1);
+  const timing = result.tokensPerSecond
+    ? tt('dash.settings.local_test_result', 'First word in {s} s · {r} tokens a second').replace('{s}', first).replace('{r}', String(Math.round(result.tokensPerSecond)))
+    : tt('dash.settings.local_test_result_short', 'First word in {s} s').replace('{s}', first);
+  return (
+    <div style={{ ...style, color: '#6c7086' }}>
+      <span style={{ color: '#a6e3a1' }}>✓</span> {timing}{result.reply ? <> · <span style={{ fontStyle: 'italic', color: '#a6adc8' }}>“{result.reply.slice(0, 120)}”</span></> : null}
     </div>
   );
 }
@@ -14776,7 +14813,7 @@ export function SettingsPage() {
             on your own server, OpenRouter / Together / etc) as well as
             on-machine local servers. */}
         <div style={sLabel}>{t('dash.settings.section.custom_model')}</div>
-        <LocalModelSettings />
+        <LocalServersSettings />
 
         {/* Local semantic recall — opt-in embeddings (Ollama) so memory is
             recalled by meaning, not just keywords. Mirror of the extension's

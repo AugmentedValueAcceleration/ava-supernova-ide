@@ -4,7 +4,7 @@
 // THEM lives in ~/.ava, which both apps read; the extension's
 // src/shared-settings.ts keeps the same files from its side:
 //   - ~/.ava/settings.json    language, working hours, Ava's settings, the chat
-//                             model, the local model server, local embeddings
+//                             model, local embeddings (local model servers: ~/.ava/local-servers.json)
 //   - ~/.ava/avatar.dat       your picture (the extension's file, unchanged)
 //   - ~/.ava/personality.json Ava's style (the file core and the extension use)
 // Secrets go to the shared keychain instead (provider-keys.ts, keychain.ts).
@@ -126,20 +126,8 @@ const ITEMS: Item[] = [
       window.dispatchEvent(new CustomEvent('ava-mode-changed'));
     },
     false),
-  docItem('local_model',
-    () => {
-      const baseUrl = ls('ava-ide-local-baseurl');
-      if (!baseUrl) return null;
-      const models = parse<string[]>(ls('ava-ide-local-models')) ?? [];
-      return { baseUrl, modelName: ls('ava-ide-local-model') ?? '', label: ls('ava-ide-local-label') ?? '', models };
-    },
-    (v) => {
-      const m = v as { baseUrl?: string; modelName?: string; label?: string; models?: string[] } | null;
-      lsSet('ava-ide-local-baseurl', m?.baseUrl ?? null);
-      lsSet('ava-ide-local-model', m?.modelName ?? null);
-      lsSet('ava-ide-local-label', m?.label ?? null);
-      lsSet('ava-ide-local-models', m?.models?.length ? JSON.stringify(m.models) : null);
-    }),
+  // The local model servers are not mirrored here: both apps read
+  // ~/.ava/local-servers.json directly (plan 2026-12-08-local-models, part 6).
   docItem('embeddings',
     () => {
       const enabled = ls('ava-ide-embeddings-enabled') === '1';

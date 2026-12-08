@@ -9,6 +9,7 @@ import { hydrateLocalModelKey, refreshLocalModelKey } from "./lib/keychain";
 import { syncSharedSettings, watchSharedSettings } from "./lib/shared-settings";
 import { restartSidecar } from "./lib/sidecar-boot";
 import { getSidecar } from "./lib/sidecar";
+import { startLocalServers } from "./lib/local-servers";
 
 // Provider keys come out of the OS keychain before React mounts — every
 // picker and the sidecar config read them synchronously. Account-era data is
@@ -28,6 +29,8 @@ Promise.allSettled([
   // From here on, a change made in the extension arrives when this window
   // comes back into focus; a change made here goes out when it leaves.
   watchSharedSettings();
+  // Your local model servers: the list, and each one's key handed to the sidecar.
+  startLocalServers();
   // The months the old usage counter kept come into ~/.ava/usage once
   // (the Usage timeline, phase 3). A no-op on every later start.
   void import('./lib/usage-ledger').then((m) => m.importLegacyIdeUsage()).catch(() => {});

@@ -152,6 +152,14 @@ export interface SidecarEvent {
   // general_profile_saved / health_profile_saved — Ava saved a profile field
   // via the fill card; the renderer can refresh the profile pages.
   profile?: Record<string, unknown>;
+  // Local model servers (plan 2026-12-08-local-models, part 6): local_servers,
+  // local_servers_found, local_models_detected, local_model_tested.
+  servers?: Array<{ baseUrl: string; models: string[]; label?: string; hasApiKey: boolean; info: NonNullable<SidecarEvent['info']> }>;
+  found?: Array<{ baseUrl: string; name: string; models: string[] }>;
+  baseUrl?: string;
+  modelId?: string;
+  errorCode?: 'no_url' | 'unreachable';
+  test?: { ok: boolean; reply?: string; firstTokenSeconds?: number; tokensPerSecond?: number; seconds?: number; error?: string };
   // local_models_detected — response to detect_local_models (Custom Model card).
   models?: string[];
   /** local_models_detected / local_model_info: what a local server reported per model (core LocalModelInfo). */
@@ -661,10 +669,17 @@ export class SidecarManager {
     await this.send({ cmd: 'detect_local_models', baseUrl, apiKey });
   }
 
-  /** What ~/.ava/local-models.json knows about a server's models → 'local_model_info'. */
-  async localModelInfo(baseUrl: string): Promise<void> {
-    await this.send({ cmd: 'local_model_info', baseUrl });
-  }
+  /** The saved local servers → 'local_servers' (also sent after every change). */
+  async listLocalServers(): Promise<void> { await this.send({ cmd: 'list_local_servers' }); }
+  /** Look on the usual ports of this machine → 'local_servers_found'. */
+  async findLocalServers(): Promise<void> { await this.send({ cmd: 'find_local_servers' }); }
+  /** Add or change one server (previousBaseUrl when its address changed). */
+  async saveLocalServer(server: { baseUrl: string; previousBaseUrl?: string; models: string[]; label?: string }): Promise<void> { await this.send({ cmd: 'save_local_server', ...server }); }
+  async removeLocalServer(baseUrl: string): Promise<void> { await this.send({ cmd: 'remove_local_server', baseUrl }); }
+  /** One real message, timed → 'local_model_tested'. */
+  async testLocalModel(baseUrl: string, modelId: string): Promise<void> { await this.send({ cmd: 'test_local_model', baseUrl, modelId }); }
+  /** Each server's API key, read from the shared keychain by the window. */
+  async sendLocalServerKeys(keys: Record<string, string>): Promise<void> { await this.send({ cmd: 'local_server_keys', keys }); }
 
   /** The user's context length for a model whose server cannot report one (null clears it). */
   async setLocalModelContext(baseUrl: string, modelId: string, contextLength: number | null): Promise<void> {

@@ -196,7 +196,8 @@ const {
   Conversation,
   ToolRegistry,
   ProviderRegistry,
-  probeLocalServer, saveLocalServerInfo, readLocalServerInfo, setLocalModelContext, createLocalProvider,
+  probeLocalServer, saveLocalServerInfo, readLocalServerInfo, setLocalModelContext,
+  readLocalServers, saveLocalServers, localServersFile, normaliseBaseUrl, findLocalServers, testLocalModel, LocalServersProvider,
   TaskManager,
   migrateGlobalTasksToSubfolder,
   runTaskOp,
@@ -2195,41 +2196,10 @@ async function handleInit(data) {
       }
     }
 
-    // Register local / custom OpenAI-compatible provider — Ollama, LM Studio,
-    // vLLM, or anything else speaking the OpenAI Chat Completions API. The
-    // user supplies baseUrl + modelName via the IDE Settings page, persisted
-    // to localStorage and passed through here on init.
-    // Enabled-model list from Detect; fall back to the single manual name.
-    let localModelIds = Array.isArray(config.local?.models)
-      ? config.local.models.filter((m) => typeof m === 'string' && m.trim())
-      : [];
-    if (localModelIds.length === 0 && config.local?.modelName) localModelIds = [config.local.modelName];
-
-    if (config.local?.baseUrl && localModelIds.length > 0) {
-      try {
-        // What each model really is (context, tools, vision, thinking) comes
-        // from ~/.ava/local-models.json, filled by Detect. A server never
-        // probed is asked now, in the background, and re-registered.
-        const localBase = config.local.baseUrl;
-        // Ollama gets its own adapter (window sized to each request, part 2).
-        const register = () => providerRegistry.registerCustom('generic', createLocalProvider({
-          baseUrl: localBase,
-          apiKey: config.local.apiKey || 'local',
-          modelIds: localModelIds,
-          label: config.local.modelLabel || undefined,
-        }));
-        register();
-        if (!readLocalServerInfo(localBase)) {
-          probeLocalServer(localBase, config.local.apiKey || undefined)
-            .then(saveLocalServerInfo)
-            .then(() => { register(); emit({ event: 'info', message: `Local models probed @ ${localBase}` }); })
-            .catch(() => { /* server not running yet — defaults stand until Detect */ });
-        }
-        emit({ event: 'info', message: `Local provider registered: ${localModelIds.length} model(s) @ ${config.local.baseUrl}` });
-      } catch (err) {
-        emit({ event: 'info', message: `Local provider error: ${err.message}` });
-      }
-    }
+    // Local model servers: every one in ~/.ava/local-servers.json, behind one
+    // provider; the file is watched so a change applies without a restart.
+    await registerLocalServers(providerRegistry, config.local).catch((err) => emit({ event: 'info', message: `Local provider error: ${err?.message}` }));
+    watchLocalServers();
 
     // Resolve the model. Every model runs on the user's own keys (or a local
     // model); `platform:` ids left over from the account era resolve onto those
@@ -4278,19 +4248,108 @@ async function handleExportDocument(data) {
     : { event: 'document_exported', sourcePath, ok: false, error: result.error });
 }
 
+// ── Local model servers (plan 2026-12-08-local-models, part 6) ──────────────
+// Several servers at once, in ~/.ava/local-servers.json, shared with the
+// extension and the CLI. Keys live in the shared OS keychain, which only the
+// window can read, so the window hands them over (`local_server_keys`). The
+// file is watched: a server added, changed or removed here or in the
+// extension takes effect without a restart.
+let localServerKeys = {};
+let localServersWatcher = null;
+
+/** The first time, the one server saved the old way (passed in at init) moves in. */
+async function loadLocalServerList(oldLocal) {
+  const saved = readLocalServers();
+  if (saved) return saved;
+  if (!oldLocal?.baseUrl) return [];
+  const models = Array.isArray(oldLocal.models) && oldLocal.models.length ? oldLocal.models : oldLocal.modelName ? [oldLocal.modelName] : [];
+  return saveLocalServers([{ baseUrl: oldLocal.baseUrl, models, ...(oldLocal.modelLabel ? { label: oldLocal.modelLabel } : {}) }]);
+}
+
+function localServerConnections(servers) {
+  return servers.map((s) => ({ ...s, apiKey: localServerKeys[s.baseUrl] || undefined }));
+}
+
+/** Register every saved server behind one provider; none saved = no local provider. */
+async function registerLocalServers(registry, oldLocal) {
+  if (!registry) return;
+  const servers = localServerConnections(await loadLocalServerList(oldLocal));
+  if (!servers.some((s) => s.models.length > 0)) { registry.unregister('generic'); return; }
+  const register = () => registry.registerCustom('generic', new LocalServersProvider(servers));
+  register();
+  for (const s of servers.filter((x) => !readLocalServerInfo(x.baseUrl))) {
+    probeLocalServer(s.baseUrl, s.apiKey)
+      .then(saveLocalServerInfo)
+      .then(() => { register(); emit({ event: 'info', message: `Local models probed @ ${s.baseUrl}` }); })
+      .catch(() => { /* server not running yet — defaults stand until Detect */ });
+  }
+  emit({ event: 'info', message: `Local provider registered: ${servers.length} server(s)` });
+}
+
+/** The saved servers, for the Settings page and the chat's model picker. */
+async function emitLocalServers() {
+  const servers = readLocalServers() ?? [];
+  emit({
+    event: 'local_servers',
+    servers: servers.map((s) => ({ ...s, hasApiKey: !!localServerKeys[s.baseUrl], info: readLocalServerInfo(s.baseUrl)?.models ?? [] })),
+  });
+}
+
+/** After any change: register again, re-point a chat on a local model, tell the window. */
+async function localServersChanged() {
+  const registry = globalThis._providerRegistry;
+  await registerLocalServers(registry);
+  const current = globalThis._currentModel;
+  if (registry && current?.provider === 'generic') {
+    await handleSetModel({ model: `generic:${current.id}` }).catch(() => {});
+  }
+  await emitLocalServers();
+}
+
+function watchLocalServers() {
+  if (localServersWatcher) return;
+  const file = localServersFile();
+  let timer;
+  try {
+    localServersWatcher = fsWatch(dirname(file), (_event, name) => {
+      if (name && basename(String(name)) !== basename(file)) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { localServersChanged().catch((err) => emit({ event: 'info', message: `Local servers change failed: ${err?.message}` })); }, 300);
+    });
+  } catch { /* no watching: changes apply at the next start */ }
+}
+
+async function saveLocalServer(data) {
+  const baseUrl = normaliseBaseUrl(String(data.baseUrl || ''));
+  if (!baseUrl) return;
+  const previous = data.previousBaseUrl ? normaliseBaseUrl(String(data.previousBaseUrl)) : baseUrl;
+  const servers = readLocalServers() ?? [];
+  const label = typeof data.label === 'string' ? data.label.trim() : '';
+  const entry = { baseUrl, models: (Array.isArray(data.models) ? data.models : []).map((m) => String(m).trim()).filter(Boolean), ...(label ? { label } : {}) };
+  const at = servers.findIndex((s) => s.baseUrl === previous);
+  await saveLocalServers(at >= 0 ? servers.map((s, i) => (i === at ? entry : s)) : [...servers, entry]);
+  // The watcher registers and tells the window.
+}
+
+async function removeLocalServer(data) {
+  const url = normaliseBaseUrl(String(data.baseUrl || ''));
+  await saveLocalServers((readLocalServers() ?? []).filter((s) => s.baseUrl !== url));
+}
+
 async function detectLocalModels({ baseUrl, apiKey }) {
-  if (!baseUrl) {
-    emit({ event: 'local_models_detected', models: [], error: 'Enter a base URL first.' });
+  const url = normaliseBaseUrl(String(baseUrl || ''));
+  if (!url) {
+    emit({ event: 'local_models_detected', baseUrl: url, models: [], errorCode: 'no_url' });
     return;
   }
   try {
     // What each model can do, kept in ~/.ava for every Ava app.
-    const probed = await saveLocalServerInfo(await probeLocalServer(String(baseUrl), apiKey ? String(apiKey) : undefined));
+    const probed = await saveLocalServerInfo(await probeLocalServer(url, apiKey ? String(apiKey) : localServerKeys[url] || undefined));
     // Embedding-only models cannot chat, so they are not offered.
     const chat = probed.models.filter((m) => m.chat !== false);
-    emit({ event: 'local_models_detected', models: chat.map((m) => m.id), info: chat });
+    emit({ event: 'local_models_detected', baseUrl: url, models: chat.map((m) => m.id), info: chat });
   } catch (err) {
-    emit({ event: 'local_models_detected', models: [], error: err?.message || 'Could not reach that endpoint.' });
+    emit({ event: 'local_models_detected', baseUrl: url, models: [], errorCode: 'unreachable', error: err?.message });
   }
 }
 
@@ -4799,14 +4858,34 @@ rl.on('line', async (line) => {
       }));
       break;
     case 'detect_local_models':
-      detectLocalModels(data).catch((err) => emit({ event: 'local_models_detected', models: [], error: err?.message || 'detect failed' }));
+      detectLocalModels(data).catch((err) => emit({ event: 'local_models_detected', baseUrl: data.baseUrl, models: [], errorCode: 'unreachable', error: err?.message }));
       break;
-    case 'local_model_info':
-      emit({ event: 'local_model_info', info: data.baseUrl ? readLocalServerInfo(String(data.baseUrl))?.models ?? [] : [] });
+    case 'list_local_servers':
+      emitLocalServers().catch(() => {});
       break;
+    case 'find_local_servers':
+      findLocalServers().then((found) => emit({ event: 'local_servers_found', found })).catch(() => emit({ event: 'local_servers_found', found: [] }));
+      break;
+    case 'save_local_server':
+      saveLocalServer(data).catch((err) => emit({ event: 'info', message: `Local server not saved: ${err?.message}` }));
+      break;
+    case 'remove_local_server':
+      removeLocalServer(data).catch((err) => emit({ event: 'info', message: `Local server not removed: ${err?.message}` }));
+      break;
+    case 'local_server_keys':
+      // The window read them from the shared keychain; register again with them.
+      localServerKeys = data.keys && typeof data.keys === 'object' ? data.keys : {};
+      localServersChanged().catch(() => {});
+      break;
+    case 'test_local_model': {
+      const url = normaliseBaseUrl(String(data.baseUrl || ''));
+      testLocalModel({ baseUrl: url, apiKey: localServerKeys[url] || undefined, modelId: String(data.modelId || '') })
+        .then((test) => emit({ event: 'local_model_tested', baseUrl: url, modelId: data.modelId, test }));
+      break;
+    }
     case 'set_local_model_context':
-      setLocalModelContext(String(data.baseUrl || ''), String(data.modelId || ''), typeof data.contextLength === 'number' ? data.contextLength : null)
-        .then(() => emit({ event: 'local_model_info', info: readLocalServerInfo(String(data.baseUrl || ''))?.models ?? [] }))
+      setLocalModelContext(normaliseBaseUrl(String(data.baseUrl || '')), String(data.modelId || ''), typeof data.contextLength === 'number' ? data.contextLength : null)
+        .then(() => emitLocalServers())
         .catch((err) => emit({ event: 'info', message: `Local model context not saved: ${err?.message}` }));
       break;
     // Grade one open lesson answer on the user's chosen model. Every path
