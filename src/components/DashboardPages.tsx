@@ -142,6 +142,9 @@ import { todayLocal } from '@ava/core/dates';
  * matter what you saved, which the operator hit the same night as adding an
  * NVIDIA key.
  */
+/** A local model's readable name: LM Studio's `qwen/qwen3-0.6b` is `qwen3-0.6b`. Mirrors core localModelName. */
+const localName = (id: string): string => id.split('/').filter(Boolean).pop() || id;
+
 const BYOK_STORE_NAMES: Record<string, string> = {
   deepseek: 'DeepSeek', kimi: 'Moonshot', qwen: 'Qwen', zhipu: 'Zhipu', minimax: 'MiniMax',
   mistral: 'Mistral', xiaomi: 'Xiaomi', tencent: 'Tencent', nvidia: 'NVIDIA',
@@ -3304,7 +3307,7 @@ export function AvaChatPage() {
   const localGroup = useMemo(() => {
     const seen = new Set<string>();
     const models = localServers
-      .flatMap((s) => s.models.map((id) => ({ id: `generic:${id}`, name: s.label && s.models.length === 1 ? s.label : id, available: true })))
+      .flatMap((s) => s.models.map((id) => ({ id: `generic:${id}`, name: s.label && s.models.length === 1 ? s.label : localName(id), available: true })))
       .filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)))
       .sort((a, b) => a.name.localeCompare(b.name));
     if (models.length === 0) return null;
@@ -5082,9 +5085,15 @@ export function AvaChatPage() {
     if (model === 'qwen3.5-omni-flash') return 'Qwen 3.5 Omni Flash';
     // Legacy display-name fallbacks for clients that still have old IDs saved
     if (model === 'qwen3-omni-flash') return 'Qwen 3.5 Omni Flash';
+    // A local model says so on the button — "Local · qwen3-0.6b" — as in the
+    // extension (his ask, 8 Dec).
+    if (model.startsWith('generic:')) {
+      const row = localGroup?.models.find((m) => m.id === model);
+      return `${tt('dash.chat.local', 'Local')} · ${row ? row.name : localName(model.slice('generic:'.length))}`;
+    }
     const byok = byokModels.find((m) => m.id === model);
     return byok ? byok.name : model;
-  }, [model, byokModels]);
+  }, [model, byokModels, localGroup, locale]);
 
   // ── Keyframes style (injected once) ───────────────────────────────────────
   const keyframesStyle = `
