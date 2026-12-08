@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
 import { tt, useLocale } from '../lib/i18n';
 import { Select } from './Select';
+import { NumberField } from './NumberField';
 
 // ─── Model profiles (plan 2026-12-07-model-profiles) ─────────────────────────
 //
@@ -137,21 +138,23 @@ export function ModelProfiles() {
             <div style={{ fontSize: 13, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
             {(note || why) && <div style={{ fontSize: 11, color: C.muted, marginTop: 2, lineHeight: 1.35 }}>{note ?? why}</div>}
           </div>
-          <input
-            style={{ ...inputStyle, opacity: range ? 1 : 0.5 }}
-            type="number" step={0.1} min={range?.min} max={range?.max}
+          <NumberField
+            inputMode="decimal"
+            step={0.1}
+            min={range?.min ?? 0}
+            max={range?.max}
             disabled={!range}
             value={range ? v.t : ''}
             placeholder={range ? `${tt('dash.profiles.default', 'Default')} (${range.min}–${range.max})` : '—'}
             title={why ?? undefined}
-            onChange={e => set(which, key, 't', e.target.value)}
+            onChange={next => set(which, key, 't', next)}
           />
-          <input
-            style={inputStyle}
-            type="number" step={1024} min={1}
+          <NumberField
+            step={1024}
+            min={1}
             value={v.m}
             placeholder={maxPlaceholder}
-            onChange={e => set(which, key, 'm', e.target.value)}
+            onChange={next => set(which, key, 'm', next)}
           />
         </div>
       );
