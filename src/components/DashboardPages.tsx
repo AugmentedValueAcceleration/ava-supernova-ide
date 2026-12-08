@@ -14162,7 +14162,7 @@ export function SettingsPage() {
     { id: 'qwen', name: 'Qwen (Alibaba)', placeholder: 'sk-...', signupUrl: 'https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key', description: 'One key: chat, images, voice and video. Make it in the Singapore region.' },
     { id: 'deepseek', name: 'DeepSeek', placeholder: 'sk-...', signupUrl: 'https://platform.deepseek.com/api_keys', description: 'DeepSeek V4.1 Flash \u2014 1M context, multimodal, MIT open-weight' },
     { id: 'kimi', name: 'Kimi (Moonshot)', placeholder: 'sk-...', signupUrl: 'https://platform.kimi.ai/console/api-keys', description: 'Kimi K2.7 Code \u2014 agentic coding leader' },
-    { id: 'glm', name: 'GLM (Zhipu AI)', placeholder: '...', signupUrl: 'https://z.ai/manage-apikey/apikey-list', description: 'GLM-5.3 \u2014 open-weights, 1M context, top-tier coding' },
+    { id: 'glm', name: 'GLM (Zhipu AI)', placeholder: '...', signupUrl: 'https://z.ai/manage-apikey/apikey-list', description: 'GLM-5.4 \u2014 1M context, reads images, strong coding' },
     { id: 'mistral', name: 'Mistral AI', placeholder: '...', signupUrl: 'https://console.mistral.ai/api-keys', description: 'Mistral Large 3, Medium 3.5, Small 4 — European, vision' },
     { id: 'minimax', name: 'MiniMax', placeholder: '...', signupUrl: 'https://platform.minimax.io/console/keys', description: 'MiniMax M3 — reads images, 1M context; M3.1 Flash' },
     { id: 'xiaomi', name: 'Xiaomi (MiMo)', placeholder: 'sk-...', signupUrl: 'https://platform.xiaomimimo.com/#/console/api-keys', description: 'Use a pay-as-you-go key (sk-), not a Token Plan key' },
