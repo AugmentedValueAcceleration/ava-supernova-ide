@@ -15,6 +15,7 @@ A desktop application built with **Tauri v2** (Rust), **React 19**, and a **Node
 - **A real IDE** — activity bar, file explorer, workspace search, git panel, editor area, terminal, and a bottom panel (Terminal · Ava CLI · Problems · Output · Debug Console).
 - **Ava, native** — not a sidebar bolted onto someone else's editor. The agent is the centre of gravity.
 - **Runs on your machine** — a Node.js engine runs `@ava/core` locally with the full toolkit, personas, and memory, on your own provider keys or a local model. No account, no sign-in — free and open source.
+- **Your own local models** — Settings finds Ollama, LM Studio and other model servers running on your computer and adds them in a click; each model shows what it can do, a Test button shows its speed, and your local models sit first in the model picker. Pictures given to a local model never leave your computer.
 - **Shares everything with the extension** — keys live in the operating system's keychain and everything about you (profile, personality, settings) in `~/.ava`, so the IDE and the VS Code extension know the same you. Enter a key once; both have it.
 - **Owns desktop automation** — the standout capability that only a native app can offer (below).
 
