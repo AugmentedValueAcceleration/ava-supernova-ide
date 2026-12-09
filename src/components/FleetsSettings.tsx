@@ -48,7 +48,12 @@ const PROBLEM: Record<string, string> = {
   small_window: 'Its window is {window} tokens, under 64K: Ava runs lean on it, with fewer tools.',
   quick_no_tools: 'This model can’t use tools: the rooms can talk on it but not save.',
   local_swap: '{count} local models take turns on one graphics card, which can be slow.',
+  local_missing: '{model} isn’t on your local server right now: load it there. Until then, another seat does this job.',
 };
+
+/** A retired model moved to its replacement (part 5): shown until the fleet is next saved. */
+const retiredText = (r: { fromName: string; toName: string }) =>
+  tt('dash.fleets.retired', '{from} was retired, so this fleet now uses {to}. Save the fleet to keep it.').replace('{from}', r.fromName).replace('{to}', r.toName);
 
 function problemText(p: FleetProblem): string {
   let s = tt(`dash.fleets.check.${p.code}`, PROBLEM[p.code] ?? p.code);
@@ -170,6 +175,7 @@ export function FleetsSettings() {
             value={editing.name} maxLength={60} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
           <span style={{ ...badge, fontSize: 11, padding: '4px 8px' }}>{tt(`dash.fleets.kind.${kind}`, KIND_NAME[kind])}</span>
         </div>
+        {(data.retired[editing.id] ?? []).map((r, i) => <div key={i} style={{ ...small(C.yellow), marginBottom: 8 }}>{retiredText(r)}</div>)}
         <input style={{ ...inputStyle, fontSize: 12, marginBottom: 14 }} placeholder={tt('dash.fleets.good_for', 'What it’s good for (optional)')}
           value={editing.goodFor ?? ''} maxLength={120} onChange={(e) => setEditing({ ...editing, goodFor: e.target.value })} />
 
@@ -286,6 +292,7 @@ export function FleetsSettings() {
                     <span style={{ color: ok ? C.green : C.yellow }}>{ok ? tt('dash.fleets.ready', 'Ready') : tt('dash.fleets.needs_fix', 'Needs a fix')}</span>
                     {f.goodFor ? ` · ${f.goodFor}` : ''}
                   </span>
+                  {(data.retired[f.id] ?? []).map((r, i) => <span key={i} style={{ display: 'block', ...small(C.yellow) }}>{retiredText(r)}</span>)}
                 </span>
                 {confirmDelete === f.id ? (
                   <>

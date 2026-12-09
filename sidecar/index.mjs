@@ -1621,7 +1621,7 @@ async function emitFleets(error, createdId) {
     emit({ event: 'fleets_state', ...core.fleetsState(fleetSeatModelsNow()), activeModel, ...(createdId ? { createdId } : {}), ...(error ? { error } : {}) });
   } catch (err) {
     const blank = { seats: { coordinator: null, builder: null, vision: null, quick: null }, overrides: {} };
-    emit({ event: 'fleets_state', fleets: [], models: [], templates: { auto: blank, supernova: blank, aurora: blank }, suggestion: null, activeModel,
+    emit({ event: 'fleets_state', fleets: [], models: [], templates: { auto: blank, supernova: blank, aurora: blank }, suggestion: null, retired: {}, activeModel,
       error: `Your fleets could not be read (${err?.message || err}). Nothing was changed.` });
   }
 }
