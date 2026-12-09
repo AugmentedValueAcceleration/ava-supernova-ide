@@ -671,6 +671,8 @@ export class SidecarManager {
 
   /** The saved local servers → 'local_servers' (also sent after every change). */
   async listLocalServers(): Promise<void> { await this.send({ cmd: 'list_local_servers' }); }
+  /** Look for newly downloaded local models (the model list was opened). */
+  async refreshLocalModels(): Promise<void> { await this.send({ cmd: 'refresh_local_models' }); }
   /** Look on the usual ports of this machine → 'local_servers_found'. */
   async findLocalServers(): Promise<void> { await this.send({ cmd: 'find_local_servers' }); }
   /** Add or change one server (previousBaseUrl when its address changed). */

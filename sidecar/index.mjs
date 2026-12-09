@@ -197,7 +197,7 @@ const {
   ToolRegistry,
   ProviderRegistry,
   probeLocalServer, saveLocalServerInfo, readLocalServerInfo, setLocalModelContext,
-  readLocalServers, saveLocalServers, localServersFile, normaliseBaseUrl, findLocalServers, testLocalModel, LocalServersProvider,
+  readLocalServers, saveLocalServers, localServersFile, normaliseBaseUrl, findLocalServers, refreshLocalServers, testLocalModel, LocalServersProvider,
   TaskManager,
   migrateGlobalTasksToSubfolder,
   runTaskOp,
@@ -4274,6 +4274,8 @@ function localServerConnections(servers) {
 async function registerLocalServers(registry, oldLocal) {
   if (!registry) return;
   const servers = localServerConnections(await loadLocalServerList(oldLocal));
+  // A model downloaded since last time shows up by itself (his ask, 9 Dec).
+  void refreshLocalModels();
   if (!servers.some((s) => s.models.length > 0)) { registry.unregister('generic'); return; }
   const register = () => registry.registerCustom('generic', new LocalServersProvider(servers));
   register();
@@ -4284,6 +4286,20 @@ async function registerLocalServers(registry, oldLocal) {
       .catch(() => { /* server not running yet — defaults stand until Detect */ });
   }
   emit({ event: 'info', message: `Local provider registered: ${servers.length} server(s)` });
+}
+
+/**
+ * Ask the saved servers for models downloaded since Ava last looked; any found
+ * are added to the list and the watcher re-registers and tells the window.
+ * Runs at start, after a change and when the model list is opened.
+ */
+async function refreshLocalModels() {
+  try {
+    const { added } = await refreshLocalServers(localServerKeys);
+    if (added.length) emit({ event: 'info', message: `New local models added to the picker: ${added.join(', ')}` });
+  } catch (err) {
+    emit({ event: 'info', message: `Local models refresh failed: ${err?.message}` });
+  }
 }
 
 /** The saved servers, for the Settings page and the chat's model picker. */
@@ -4859,6 +4875,9 @@ rl.on('line', async (line) => {
       break;
     case 'detect_local_models':
       detectLocalModels(data).catch((err) => emit({ event: 'local_models_detected', baseUrl: data.baseUrl, models: [], errorCode: 'unreachable', error: err?.message }));
+      break;
+    case 'refresh_local_models':
+      refreshLocalModels();
       break;
     case 'list_local_servers':
       emitLocalServers().catch(() => {});

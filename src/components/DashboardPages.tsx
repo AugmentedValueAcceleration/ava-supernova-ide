@@ -5117,7 +5117,7 @@ export function AvaChatPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div ref={modelMenuRef} style={{ position: 'relative' }}>
             <button
-              onClick={() => setModelMenuOpen(!modelMenuOpen)}
+              onClick={() => { if (!modelMenuOpen) void getSidecar().refreshLocalModels().catch(() => {}); setModelMenuOpen(!modelMenuOpen); }}
               style={{
                 display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px',
                 background: 'rgba(49, 34, 68, 0.5)', border: '1px solid color-mix(in srgb, var(--accent) 20%, transparent)', borderRadius: 8,
