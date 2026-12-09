@@ -557,6 +557,9 @@ export class SidecarManager {
   async createFleet(name: string, from: string): Promise<void> { await this.send({ cmd: 'fleet_create', name, from }); }
   async saveFleet(fleet: unknown): Promise<void> { await this.send({ cmd: 'fleet_save', fleet }); }
   async deleteFleet(id: string): Promise<void> { await this.send({ cmd: 'fleet_delete', id }); }
+  /** Read a pasted fleet without saving it: answered with a `fleet_import_preview` event. */
+  async previewFleetImport(text: string): Promise<void> { await this.send({ cmd: 'fleet_import_preview', text }); }
+  async importFleet(fleet: unknown): Promise<void> { await this.send({ cmd: 'fleet_import', fleet }); }
   async connectBrandKits(kits: unknown, activeId: string | null): Promise<void> { await this.send({ cmd: 'brand_kits_connect', kits, activeId }); }
   async saveBrandKit(kit: unknown): Promise<void> { await this.send({ cmd: 'brand_kit_save', kit }); }
   async deleteBrandKit(id: string): Promise<void> { await this.send({ cmd: 'brand_kit_delete', id }); }

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { getSidecar } from '../lib/sidecar';
+import { getSidecar, type SidecarEvent } from '../lib/sidecar';
 import { tt, useLocale } from '../lib/i18n';
 import { Select } from './Select';
 import { providerLabel } from '../lib/chat-models';
 import { useFleetsState } from '../lib/custom-fleets';
 import {
-  FLEET_SEATS, FLEET_OVERRIDE_TASKS, SEAT_FOR_TASK, checkFleet, modelsForSeat, findListedModel, fleetKind, isLocalModelKey,
-  type CustomFleet, type FleetSeat, type FleetProblem, type ListedModel, type FleetStart,
+  FLEET_SEATS, FLEET_OVERRIDE_TASKS, SEAT_FOR_TASK, checkFleet, modelsForSeat, findListedModel, fleetKind, isLocalModelKey, fleetToText,
+  type CustomFleet, type FleetSeat, type FleetProblem, type ListedModel, type FleetStart, type FleetImportPreview,
 } from '@ava/core/fleets';
 
 // ─── Settings → Models → Your fleets (plan 2026-12-09-custom-fleets, part 4) ─
@@ -119,6 +119,88 @@ function Problems({ list }: { list: FleetProblem[] | undefined }) {
   );
 }
 
+const localName = (key: string) => key.slice(key.indexOf(':') + 1);
+
+/**
+ * A fleet someone shared as text (part 6; his call 9 Dec: text only). Paste
+ * it, see what it needs on this computer, then add it. Nothing is saved
+ * until "Add to my fleets". Identical in the extension.
+ */
+function FleetImport({ models, onClose, onAdd }: { models: readonly ListedModel[]; onClose: () => void; onAdd: (p: FleetImportPreview) => void }) {
+  const sc = getSidecar();
+  const [text, setText] = useState('');
+  const [preview, setPreview] = useState<FleetImportPreview | null>(null);
+  const [checked, setChecked] = useState(false);
+
+  useEffect(() => {
+    const onPreview = (ev: SidecarEvent) => { setPreview(ev as unknown as FleetImportPreview); setChecked(true); };
+    sc.on('fleet_import_preview', onPreview);
+    return () => sc.off('fleet_import_preview', onPreview);
+  }, []);
+
+  const fleet = preview?.fleet ?? null;
+  const check = fleet ? checkFleet(fleet, models) : null;
+  const keys = fleet ? [...Object.values(fleet.seats), ...Object.values(fleet.overrides)].filter((k): k is string => !!k) : [];
+  const missingKeys = [...new Set(keys.map((k) => findListedModel(models, k)).filter((m) => m && !m.available).map((m) => m!.provider))];
+  const toDownload = (preview?.local ?? []).filter((m) => !m.to);
+  const matched = (preview?.local ?? []).filter((m) => m.to && m.to !== m.from);
+  const needsNothing = !missingKeys.length && !toDownload.length;
+  // The summary above says what is missing; the seats below keep the other checks.
+  const seatProblems = (list: FleetProblem[] | undefined) => list?.filter((p) => p.code !== 'no_key' && !(p.code === 'not_found' && isLocalModelKey(String(p.params?.model ?? ''))));
+  const shownModel = (key: string | null | undefined) => {
+    if (!key) return null;
+    const m = findListedModel(models, key);
+    return m ? modelLabel(m) : isLocalModelKey(key) ? `${tt('dash.chat.local', 'Local')} · ${localName(key)}` : key;
+  };
+  const row = (label: string, key: string | null | undefined, problems: FleetProblem[] | undefined, i: number, emptyText?: string) => (
+    <div key={label} style={{ padding: '8px 0', borderTop: i ? C.border : 'none' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, fontSize: 12, color: C.text }}>
+        <span><b>{label}</b>{' · '}{shownModel(key) ?? emptyText}</span>
+        <span style={small(C.muted)}>{costText(models, key)}</span>
+      </div>
+      <Problems list={seatProblems(problems)} />
+    </div>
+  );
+
+  return (
+    <div style={{ marginTop: 14, border: C.border, borderRadius: 8, padding: 12 }}>
+      <div style={{ fontSize: 13, fontWeight: 600, color: C.text, marginBottom: 6 }}>{tt('dash.fleets.import', 'Import a fleet')}</div>
+      <div style={{ ...small(C.muted), marginBottom: 8 }}>{tt('dash.fleets.import_hint', 'Paste a fleet someone shared. It starts with “Ava fleet:”. Nothing is saved until you add it.')}</div>
+      <textarea
+        style={{ ...inputStyle, height: 140, fontFamily: 'monospace', fontSize: 12, resize: 'vertical' }}
+        value={text}
+        onChange={(e) => { setText(e.target.value); setChecked(false); setPreview(null); }}
+      />
+      {checked && !fleet && <div style={{ marginTop: 8, fontSize: 12, color: C.red }}>{tt('dash.fleets.import_not_fleet', 'That isn’t a fleet. Paste the text from Copy as text: it starts with “Ava fleet:”.')}</div>}
+      {fleet && check && (
+        <div style={{ marginTop: 12 }}>
+          <div style={{ fontSize: 13, color: C.text }}>✦ {fleet.name} <span style={{ ...badge, marginLeft: 4 }}>{tt(`dash.fleets.kind.${fleetKind(fleet)}`, KIND_NAME[fleetKind(fleet)])}</span></div>
+          {fleet.goodFor && <div style={small(C.muted)}>{fleet.goodFor}</div>}
+          <div style={{ marginTop: 12, fontSize: 12, fontWeight: 600, color: C.text }}>{tt('dash.fleets.import_needs', 'What it needs on this computer')}</div>
+          <div style={{ marginTop: 4 }}>
+            {needsNothing && <div style={small(C.green)}>{tt('dash.fleets.import_ready', 'Everything it needs is here.')}</div>}
+            {missingKeys.map((p) => <div key={p} style={small(C.yellow)}>{tt('dash.fleets.check.no_key', PROBLEM.no_key).replace('{provider}', providerLabel(p))}</div>)}
+            {toDownload.map((m) => <div key={m.from} style={small(C.yellow)}>{tt('dash.fleets.import_download', '{model} isn’t on your computer: download it in Ollama or LM Studio, then load it.').replace('{model}', localName(m.from))}</div>)}
+            {matched.map((m) => <div key={m.from} style={small(C.muted)}>{tt('dash.fleets.import_matched', 'Uses your {mine} for {theirs}.').replace('{mine}', localName(m.to!)).replace('{theirs}', localName(m.from))}</div>)}
+            {(preview?.retired ?? []).map((r, i) => <div key={i} style={small(C.muted)}>{tt('dash.fleets.import_retired', '{from} was retired, so it uses {to}.').replace('{from}', r.fromName).replace('{to}', r.toName)}</div>)}
+          </div>
+          <div style={{ marginTop: 8 }}>
+            {FLEET_SEATS.map((seat, i) => row(tt(`dash.fleets.seat.${seat}`, SEAT_NAME[seat]), fleet.seats[seat], check.seats[seat], i, tt('dash.fleets.seat_empty', 'Empty (the Coordinator does it)')))}
+            {FLEET_OVERRIDE_TASKS.filter((t) => fleet.overrides[t]).map((task) => row(tt(`dash.fleets.task.${task}`, TASK_NAME[task]), fleet.overrides[task], check.overrides[task], 1))}
+          </div>
+          <Problems list={check.fleet} />
+        </div>
+      )}
+      <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        <button style={ghostBtn} onClick={onClose}>{tt('dash.profiles.cancel', 'Cancel')}</button>
+        {fleet
+          ? <button style={primaryBtn} onClick={() => onAdd(preview!)}>{tt('dash.fleets.import_add', 'Add to my fleets')}</button>
+          : <button style={{ ...primaryBtn, opacity: text.trim() ? 1 : 0.5 }} disabled={!text.trim()} onClick={() => { sc.previewFleetImport(text).catch(() => {}); }}>{tt('dash.fleets.import_check', 'Check it')}</button>}
+      </div>
+    </div>
+  );
+}
+
 export function FleetsSettings() {
   useLocale();
   const sc = getSidecar();
@@ -129,9 +211,11 @@ export function FleetsSettings() {
   const [newFrom, setNewFrom] = useState<FleetStart>('suggest');
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
   // The editor opens on the reply to OUR create and closes on the reply to OUR
   // save, never on a refresh while editing (the extension changing the same file).
-  const awaiting = useRef<'create' | 'save' | null>(null);
+  const awaiting = useRef<'create' | 'save' | 'import' | null>(null);
 
   useEffect(() => { sc.listFleets().catch(() => {}); }, []);
   useEffect(() => {
@@ -142,7 +226,8 @@ export function FleetsSettings() {
     setProblem(data.error ?? null);
     if (data.error) return;
     if (was === 'save') setEditing(null);
-    if (was === 'create' && data.createdId) {
+    if (was === 'import') setImporting(false);
+    if ((was === 'create' || was === 'import') && data.createdId) {
       const f = data.fleets.find((x) => x.id === data.createdId);
       if (f) { setEditing(toDraft(f)); setNewName(''); }
     }
@@ -305,6 +390,12 @@ export function FleetsSettings() {
                     {inUse
                       ? <span style={badge}>{tt('dash.fleets.in_use', 'In use')}</span>
                       : ok && <button style={linkBtn('var(--accent)')} onClick={() => use(`fleet:${f.id}`)}>{tt('dash.fleets.use', 'Use')}</button>}
+                    <button
+                      style={linkBtn('var(--accent)')}
+                      onClick={() => { void navigator.clipboard?.writeText(fleetToText(f, data.models)).then(() => { setCopied(f.id); setTimeout(() => setCopied((c) => (c === f.id ? null : c)), 1500); }); }}
+                    >
+                      {copied === f.id ? tt('dash.fleets.copied', 'Copied') : tt('dash.fleets.copy_text', 'Copy as text')}
+                    </button>
                     <button style={linkBtn('var(--accent)')} onClick={() => { setProblem(null); setAdvancedOpen(false); setEditing(toDraft(f)); }}>{tt('dash.profiles.edit', 'Edit')}</button>
                     <button style={linkBtn(C.muted)} onClick={() => setConfirmDelete(f.id)}>{tt('dash.profiles.delete', 'Delete')}</button>
                   </>
@@ -320,6 +411,13 @@ export function FleetsSettings() {
         <Select style={{ flex: 1, minWidth: 220 }} value={from} onChange={(v) => setNewFrom(v as FleetStart)} options={startOptions} />
         <button style={primaryBtn} onClick={create}>{tt('dash.fleets.create', 'Create')}</button>
       </div>
+      {importing
+        ? <FleetImport
+            models={data.models}
+            onClose={() => setImporting(false)}
+            onAdd={(p) => { setProblem(null); awaiting.current = 'import'; sc.importFleet(p.fleet).catch(() => {}); }}
+          />
+        : <button style={{ ...linkBtn('var(--accent)'), marginTop: 12 }} onClick={() => { setProblem(null); setImporting(true); }}>{tt('dash.fleets.import', 'Import a fleet')}</button>}
       {problem && <div style={{ marginTop: 12, fontSize: 12, color: C.red }}>{problem}</div>}
     </div>
   );

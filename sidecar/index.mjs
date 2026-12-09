@@ -5294,6 +5294,14 @@ rl.on('line', async (line) => {
     case 'fleet_delete':
       changeFleets(async () => { await core.deleteCustomFleet(String(data.id || '')); });
       break;
+    // A fleet shared as text (part 6): read against what this computer has, then saved as a new fleet.
+    case 'fleet_import_preview':
+      try { emit({ event: 'fleet_import_preview', ...core.previewFleetImport(String(data.text || ''), fleetSeatModelsNow()) }); }
+      catch (err) { emit({ event: 'fleet_import_preview', fleet: null, local: [], retired: [], error: err?.message || String(err) }); }
+      break;
+    case 'fleet_import':
+      changeFleets(() => core.importCustomFleet(data.fleet || {}));
+      break;
     case 'model_profile_save':
       changeModelProfiles(() => core.saveModelProfile(data.profile || {}));
       break;
