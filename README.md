@@ -49,7 +49,7 @@ The areas in the sidebar, each with its own sub-pages:
 | **Memory** | Patterns, preferences, decisions |
 | **Usage & History** | A timeline of what you've spent over any period, money and tokens side by side, by model, room and mode, with a CSV export; your conversations; the audit log |
 | **Connections** | Your MCP servers — suggested ones (including Unreal Engine 5.8, inside the editor on your computer), your own, or Ava finds them; each tool asks before it runs, until you choose Always |
-| **Settings** | Keys, preferences, personalisation, and model profiles (temperature and answer length per model and per fleet) |
+| **Settings** | Keys, preferences, personalisation, and model profiles (temperature and answer length per model and per fleet, your own fleets included), and your own fleets |
 | **Help** | Support, releases, roadmap |
 
 ---
@@ -61,6 +61,7 @@ Same engine as the CLI and the VS Code extension — so everything you learn in 
 - **6 modes** — Code (`>>`), Plan (`::`), Chat (`..`), Teach (`??`), Security (`!!`), Write (`<<`). Brainstorming has its own room in the sidebar.
 - **24 specialist personas** — complex tasks activate an internal team (Scout → Architect → Verifier → Sequencer → Challenger → Builder for code); simple tasks go direct.
 - **Three fleets** — **Maestro** (Qwen — Qwen 3.8 Flash coordinates, Qwen 3.7 Plus builds, Qwen 4 Max plans; needs a Qwen key), **Supernova** (DeepSeek V4.1 Flash coordinates and builds, Qwen 3.8 Flash handles images; needs DeepSeek + Qwen keys) and **Aurora** (every model from Mistral, a European lab — Large 4 coordinates and builds, Small 4 handles chat; needs a Mistral key). Or pick any single model your keys reach.
+- **Your own fleets** — build a fleet from any models you have, your keys, your local models or both, in Settings → Models → Your fleets: four seats (Coordinator, Builder, Vision, Quick), any one kind of task sent to a model of its own under Advanced, checked as you build it. All-cloud fleets sit with the built-in ones; a fleet with a local model sits in the Local section. Shared with the extension, the terminal and Ava in Unreal.
 - **80+ tools**, including the IDE-only desktop- and browser-automation tools described above, plus any MCP servers you connect.
 - **Knowledge packs** — toggle domain expertise on/off in the chat bar; the system prompt rebuilds live, no restart.
 - **20 languages, live** — the whole interface translates, not just the chat, and switches the moment you change language — no restart, and Ava's replies follow too. Pick your language right from the welcome flow. Dates format the way your language writes them.
