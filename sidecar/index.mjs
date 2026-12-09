@@ -1598,7 +1598,7 @@ function watchBrandKits() {
 async function emitModelProfiles(error) {
   // The saved local models get rows too (plan 2026-12-08-local-models, part 5).
   const local = globalThis._providerRegistry?.get('generic')?.listModels() ?? [];
-  const rows = { models: core.profileModelRows(local), fleets: core.profileFleetRows(), thinkingFloor: core.THINKING_FLOOR };
+  const rows = { models: core.profileModelRows(local), fleets: core.profileFleetRows(core.readCustomFleets()), thinkingFloor: core.THINKING_FLOOR };
   try {
     const { activeId, profiles } = await core.listModelProfiles();
     emit({ event: 'model_profiles', activeId, profiles: profiles.map((p) => ({ id: p.id, name: p.name, models: p.models, fleets: p.fleets, updatedAt: p.updatedAt })), ...rows, ...(error ? { error } : {}) });
@@ -1637,6 +1637,8 @@ function watchFleets() {
       clearTimeout(fleetsTimer);
       fleetsTimer = setTimeout(() => {
         emitFleets();
+        // Model profiles list your fleets too (part 7).
+        emitModelProfiles();
         if (currentFleetKey && globalThis._providerRegistry) handleSetModel({ model: currentFleetKey }).catch(() => {});
       }, 200);
     });
@@ -5276,6 +5278,7 @@ rl.on('line', async (line) => {
       break;
     case 'model_profiles_list':
       watchModelProfiles();
+      watchFleets();   // your fleets are rows here too
       emitModelProfiles();
       break;
     case 'fleets_list':

@@ -228,7 +228,7 @@ export function ModelProfiles() {
         </div>
 
         <div style={{ ...groupLabel, marginTop: 8 }}>{tt('dash.profiles.fleets', 'Fleets')}</div>
-        {data.fleets.map(f => row('fleets', f.key, f.name, 'fleet', tt('dash.profiles.each_max', 'Each model’s max'), tt(`dash.profiles.fleet_note.${f.key}`, f.note)))}
+        {data.fleets.map(f => row('fleets', f.key, f.name, 'fleet', tt('dash.profiles.each_max', 'Each model’s max'), tt(f.key.startsWith('fleet:') ? 'dash.profiles.fleet_note.custom' : `dash.profiles.fleet_note.${f.key}`, f.note)))}
 
         {groups.map(g => (
           <div key={g.label}>
