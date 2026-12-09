@@ -14,6 +14,7 @@ import { t, useLocale } from '../lib/i18n';
 import { Tooltip } from './Tooltip';
 import { useModeAvailability, modeSubtitle, isModeListed, type ModeId } from '../lib/mode-availability';
 import { providerLabel } from '../lib/chat-models';
+import { usePickerFleets, useLocalPickerModels, FleetRow, LocalSection, customPickerLabel } from './PickerLocalSection';
 
 /**
  * Paperclip = "this model takes image attachments" — deliberately the SAME
@@ -103,6 +104,10 @@ export default function ModelDropdown({ models, activeModel, onSwitch }: ModelDr
     return () => document.removeEventListener('mousedown', handler);
   }, [open]);
 
+  // Your own fleets and local models (plan 2026-12-09-custom-fleets): the same
+  // sections as the main chat's picker.
+  const yourFleets = usePickerFleets();
+  const localModels = useLocalPickerModels();
   const isAuto = activeModel === 'auto';
   const isSupernova = activeModel === 'supernova';
   const isAurora = activeModel === 'aurora';
@@ -112,7 +117,8 @@ export default function ModelDropdown({ models, activeModel, onSwitch }: ModelDr
       ? 'Supernova'
       : isAurora
         ? 'Aurora'
-        : models.find((m) => m.id === activeModel)?.name ?? t('dash.model.select');
+        : customPickerLabel(activeModel ?? '', yourFleets.all, localModels)?.replace('✦ ', '')
+          ?? models.find((m) => m.id === activeModel)?.name ?? t('dash.model.select');
 
   // Vision state of the model you're actually on — surfaced on the collapsed
   // toggle so "can this see?" doesn't require opening the picker. The fleets
@@ -241,6 +247,10 @@ export default function ModelDropdown({ models, activeModel, onSwitch }: ModelDr
               </Tooltip>
             );
           })}
+
+          {yourFleets.cloud.map((f) => <FleetRow key={f.id} fleet={f} activeModel={activeModel ?? ''} onPick={(id) => { onSwitch(id); setOpen(false); }} />)}
+          {/* Local — always shown, just below the fleets (his ask, 9 Dec). */}
+          <LocalSection fleets={yourFleets.local} models={localModels} activeModel={activeModel ?? ''} onPick={(id) => { onSwitch(id); setOpen(false); }} />
 
           {rawModels.length > 0 && (
             <>

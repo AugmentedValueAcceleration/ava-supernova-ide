@@ -9,7 +9,8 @@ import { createPortal } from 'react-dom';
  * <select>, which reads as the one un-styled thing in the studio.
  */
 
-interface SelectOption { value: string; label: string }
+/** `disabled`: greyed and not pickable, with `hint` saying why (a fleet seat's checks). */
+interface SelectOption { value: string; label: string; disabled?: boolean; hint?: string }
 
 interface Props {
   value: string;
@@ -102,15 +103,18 @@ export function Select({ value, onChange, options, size = 'md', style, title, me
           {options.map(o => {
             const isSel = o.value === value;
             return (
-              <button key={o.value} type="button"
-                onClick={() => { onChange(o.value); setOpen(false); }}
+              <button key={o.value} type="button" disabled={o.disabled}
+                onClick={() => { if (o.disabled) return; onChange(o.value); setOpen(false); }}
                 style={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-                  border: 'none', padding: optPad, fontSize: fs, textAlign: 'left', cursor: 'pointer',
-                  background: isSel ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : 'transparent',
-                  color: isSel ? '#fff' : '#a6adc8' }}
-                onMouseEnter={e => { if (!isSel) { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(26,16,40,0.9)'; (e.currentTarget as HTMLButtonElement).style.color = '#fff'; } }}
-                onMouseLeave={e => { if (!isSel) { (e.currentTarget as HTMLButtonElement).style.background = 'transparent'; (e.currentTarget as HTMLButtonElement).style.color = '#a6adc8'; } }}>
-                <span style={{ whiteSpace: 'nowrap' }}>{o.label}</span>
+                  border: 'none', padding: optPad, fontSize: fs, textAlign: 'left', cursor: o.disabled ? 'default' : 'pointer',
+                  background: isSel && !o.disabled ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : 'transparent',
+                  color: o.disabled ? '#6c7086' : isSel ? '#fff' : '#a6adc8', opacity: o.disabled ? 0.6 : 1 }}
+                onMouseEnter={e => { if (!isSel && !o.disabled) { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(26,16,40,0.9)'; (e.currentTarget as HTMLButtonElement).style.color = '#fff'; } }}
+                onMouseLeave={e => { if (!isSel && !o.disabled) { (e.currentTarget as HTMLButtonElement).style.background = 'transparent'; (e.currentTarget as HTMLButtonElement).style.color = '#a6adc8'; } }}>
+                <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                  <span style={{ whiteSpace: 'nowrap' }}>{o.label}</span>
+                  {o.hint && <span style={{ fontSize: 10, lineHeight: 1.35, color: '#6c7086' }}>{o.hint}</span>}
+                </span>
                 {isSel && (
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }} aria-hidden="true">
                     <polyline points="20 6 9 17 4 12" />

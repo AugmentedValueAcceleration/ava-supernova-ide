@@ -10,6 +10,7 @@ import { syncSharedSettings, watchSharedSettings } from "./lib/shared-settings";
 import { restartSidecar } from "./lib/sidecar-boot";
 import { getSidecar } from "./lib/sidecar";
 import { startLocalServers } from "./lib/local-servers";
+import { startCustomFleets } from "./lib/custom-fleets";
 
 // Provider keys come out of the OS keychain before React mounts — every
 // picker and the sidecar config read them synchronously. Account-era data is
@@ -31,6 +32,8 @@ Promise.allSettled([
   watchSharedSettings();
   // Your local model servers: the list, and each one's key handed to the sidecar.
   startLocalServers();
+  // Your own fleets: Settings and the model pickers read them from the sidecar.
+  startCustomFleets();
   // The months the old usage counter kept come into ~/.ava/usage once
   // (the Usage timeline, phase 3). A no-op on every later start.
   void import('./lib/usage-ledger').then((m) => m.importLegacyIdeUsage()).catch(() => {});

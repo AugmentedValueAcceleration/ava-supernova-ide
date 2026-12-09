@@ -552,6 +552,11 @@ export class SidecarManager {
   async saveModelProfile(profile: unknown): Promise<void> { await this.send({ cmd: 'model_profile_save', profile }); }
   async deleteModelProfile(id: string): Promise<void> { await this.send({ cmd: 'model_profile_delete', id }); }
   async activateModelProfile(id: string | null): Promise<void> { await this.send({ cmd: 'model_profile_activate', id }); }
+  // ── Your own fleets ── answered with a `fleets_state` event (~/.ava/fleets.json, shared with the extension).
+  async listFleets(): Promise<void> { await this.send({ cmd: 'fleets_list' }); }
+  async createFleet(name: string, from: string): Promise<void> { await this.send({ cmd: 'fleet_create', name, from }); }
+  async saveFleet(fleet: unknown): Promise<void> { await this.send({ cmd: 'fleet_save', fleet }); }
+  async deleteFleet(id: string): Promise<void> { await this.send({ cmd: 'fleet_delete', id }); }
   async connectBrandKits(kits: unknown, activeId: string | null): Promise<void> { await this.send({ cmd: 'brand_kits_connect', kits, activeId }); }
   async saveBrandKit(kit: unknown): Promise<void> { await this.send({ cmd: 'brand_kit_save', kit }); }
   async deleteBrandKit(id: string): Promise<void> { await this.send({ cmd: 'brand_kit_delete', id }); }

@@ -656,6 +656,9 @@ async function handleAssetForgeVideo(body, designRequestId, title) {
 let agent = null;
 let conductor = null;
 let autoCoordinator = null;
+// The fleet you built that the chat is on (`fleet:<id>`), so an edit to it, or to
+// the local servers, re-applies the fleet rather than one of its models.
+let currentFleetKey = null;
 let conversation = null;
 // Conversation history → the SAME ~/.ava/history/*.json
 // files the extension + CLI write, via core's HistoryManager. So a user who
@@ -1604,6 +1607,48 @@ async function emitModelProfiles(error) {
     emit({ event: 'model_profiles', activeId: null, profiles: [], ...rows, error: `Your model profiles file could not be read (${err?.message || err}). Nothing was changed.` });
   }
 }
+// Your own fleets (plan 2026-12-09-custom-fleets): ~/.ava/fleets.json, shared
+// with the extension. Settings → Models → Your fleets edits it; a change to
+// the fleet in use applies at once.
+function fleetSeatModelsNow() {
+  const registry = globalThis._providerRegistry;
+  const keyed = registry ? ['qwen', 'deepseek', 'kimi', 'zhipu', 'mistral', 'minimax', 'xiaomi', 'tencent', 'nvidia'].filter((p) => registry.get(p)) : [];
+  return core.fleetSeatModels(keyed, registry?.get('generic')?.listModels() ?? []);
+}
+async function emitFleets(error, createdId) {
+  const activeModel = currentFleetKey;
+  try {
+    emit({ event: 'fleets_state', ...core.fleetsState(fleetSeatModelsNow()), activeModel, ...(createdId ? { createdId } : {}), ...(error ? { error } : {}) });
+  } catch (err) {
+    const blank = { seats: { coordinator: null, builder: null, vision: null, quick: null }, overrides: {} };
+    emit({ event: 'fleets_state', fleets: [], models: [], templates: { auto: blank, supernova: blank, aurora: blank }, suggestion: null, activeModel,
+      error: `Your fleets could not be read (${err?.message || err}). Nothing was changed.` });
+  }
+}
+let fleetsWatcher = null;
+let fleetsTimer = null;
+function watchFleets() {
+  if (fleetsWatcher) return;
+  try {
+    const file = core.fleetsFile();
+    mkdirSync(dirname(file), { recursive: true });
+    fleetsWatcher = fsWatch(dirname(file), (_type, name) => {
+      if (name !== basename(file)) return;
+      clearTimeout(fleetsTimer);
+      fleetsTimer = setTimeout(() => {
+        emitFleets();
+        if (currentFleetKey && globalThis._providerRegistry) handleSetModel({ model: currentFleetKey }).catch(() => {});
+      }, 200);
+    });
+  } catch { /* the list still loads when Settings opens */ }
+}
+async function changeFleets(fn) {
+  let error;
+  let createdId;
+  try { createdId = (await fn())?.id; } catch (err) { error = err?.message || String(err); }
+  await emitFleets(error, createdId);
+}
+
 let profilesWatcher = null;
 let profilesTimer = null;
 function watchModelProfiles() {
@@ -2132,6 +2177,13 @@ function fleetUnavailableMessage(mode) {
   return 'Maestro runs on Qwen — add a Qwen key in Settings.';
 }
 
+/** Why a fleet you built can't start. */
+function customFleetUnavailableMessage(fleet) {
+  return fleet
+    ? `${fleet.name} can't start: its Coordinator isn't reachable. Check it in Settings → Models → Your fleets.`
+    : 'That fleet no longer exists. Pick another model.';
+}
+
 /** The fleet's AutoCoordinator, or null when its key is missing. Core picks
  *  every seat (Aurora: Mistral Large 4; Supernova: DeepSeek V4.1 Flash;
  *  Maestro: Qwen 3.8 Flash) and never leaves the fleet's providers. */
@@ -2207,16 +2259,23 @@ async function handleInit(data) {
     let activeModel = config.activeModel || 'auto';
     emit({ event: 'info', message: `Resolving model: ${activeModel}` });
     const startFleet = isRoutingMode(activeModel) ? activeModel : null;
+    // A fleet you built (plan 2026-12-09-custom-fleets): its Coordinator seat.
+    const startCustom = core.isCustomFleetId(activeModel) ? core.findCustomFleet(activeModel) ?? null : null;
     let resolved = startFleet
       ? fleetCoordinatorSeat(startFleet, providerRegistry)
-      : providerRegistry.resolveModel(activeModel);
+      : startCustom
+        ? (startCustom.seats.coordinator ? providerRegistry.resolveModel(startCustom.seats.coordinator) : undefined)
+        : providerRegistry.resolveModel(activeModel);
 
     if (!resolved) {
       emitError(startFleet
         ? fleetUnavailableMessage(startFleet)
-        : 'No model available — add a provider key in Settings, or point Ava at a local model.');
+        : core.isCustomFleetId(activeModel)
+          ? customFleetUnavailableMessage(startCustom)
+          : 'No model available — add a provider key in Settings, or point Ava at a local model.');
       return;
     }
+    currentFleetKey = startCustom ? activeModel : null;
 
 
     // Tools
@@ -2810,7 +2869,9 @@ async function handleInit(data) {
     // through Maestro after a restart.
     autoCoordinator = startFleet
       ? createFleetCoordinator(startFleet, { providerRegistry, toolRegistry, cwd, sharedState })
-      : null;
+      : startCustom
+        ? AutoCoordinator.create({ providerRegistry, toolRegistry, cwd, sharedState, availableProviders: new Set(), customFleet: startCustom })
+        : null;
     memoryModel = pickMemoryModel(providerRegistry, sharedState, startFleet, resolved);
     if (memorySession) emit({ event: 'info', message: `Memory tidy-up model: ${memoryModel?.model.id ?? 'none reachable (tidy-up off; saves still work)'}` });
 
@@ -3871,8 +3932,10 @@ async function handleMessage(data) {
           case 'context_truncated':
             emit({ event: 'context_truncated', droppedCount: agentEvent.droppedCount });
             break;
-          case 'context_truncated':
-            emit({ event: 'context_truncated', droppedCount: agentEvent.droppedCount });
+          case 'picture_read_by':
+            // A fleet you built, Mixed: a cloud seat read the picture the local model can't see.
+            ideLog(`Picture read by ${agentEvent.model} (cloud)`);
+            emit({ event: 'picture_read_by', model: agentEvent.model });
             break;
           case 'error':
             emit({ event: 'agent_error', message: agentEvent.error.message });
@@ -4316,7 +4379,9 @@ async function localServersChanged() {
   const registry = globalThis._providerRegistry;
   await registerLocalServers(registry);
   const current = globalThis._currentModel;
-  if (registry && current?.provider === 'generic') {
+  if (registry && currentFleetKey) {
+    await handleSetModel({ model: currentFleetKey }).catch(() => {});
+  } else if (registry && current?.provider === 'generic') {
     await handleSetModel({ model: `generic:${current.id}` }).catch(() => {});
   }
   await emitLocalServers();
@@ -4654,6 +4719,21 @@ async function handleSetModel(data) {
     if (!providerRegistry) { emitError('Not initialized'); return; }
     const cwd = globalThis._cwd || process.cwd();
     const sharedState = globalThis._sharedState || {};
+
+    // A fleet you built: its Coordinator runs the conversation, every other
+    // task goes to its own seat (core's AutoCoordinator, customFleet).
+    if (core.isCustomFleetId(data.model)) {
+      const fleet = core.findCustomFleet(data.model);
+      const seat = fleet?.seats.coordinator ? providerRegistry.resolveModel(fleet.seats.coordinator) : undefined;
+      const coordinator = seat ? AutoCoordinator.create({ providerRegistry, toolRegistry, cwd, sharedState, availableProviders: new Set(), customFleet: fleet }) : null;
+      if (!coordinator) { emitError(customFleetUnavailableMessage(fleet)); return; }
+      autoCoordinator = coordinator;
+      currentFleetKey = data.model;
+      memoryModel = pickMemoryModel(providerRegistry, sharedState, undefined, seat);
+      emit({ event: 'model_changed', model: data.model, provider: fleet.name });
+      return;
+    }
+    currentFleetKey = null;
 
     memoryModel = pickMemoryModel(providerRegistry, sharedState, isRoutingMode(data.model) ? data.model : undefined, isRoutingMode(data.model) ? null : providerRegistry.resolveModel(data.model));
 
@@ -5192,6 +5272,19 @@ rl.on('line', async (line) => {
     case 'model_profiles_list':
       watchModelProfiles();
       emitModelProfiles();
+      break;
+    case 'fleets_list':
+      watchFleets();
+      emitFleets();
+      break;
+    case 'fleet_create':
+      changeFleets(() => core.createCustomFleet(String(data.name || ''), data.from || 'empty', fleetSeatModelsNow()));
+      break;
+    case 'fleet_save':
+      changeFleets(async () => { await core.updateCustomFleet(data.fleet || {}); });
+      break;
+    case 'fleet_delete':
+      changeFleets(async () => { await core.deleteCustomFleet(String(data.id || '')); });
       break;
     case 'model_profile_save':
       changeModelProfiles(() => core.saveModelProfile(data.profile || {}));

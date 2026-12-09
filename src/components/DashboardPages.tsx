@@ -8,6 +8,8 @@ import { connectionsRequest, setConnectionsWaiting } from '../lib/connections';
 import { stripChangesSummary } from '@ava/core/changes-summary';
 import { FactoryResetDialog } from './FactoryResetDialog';
 import { ModelProfiles } from './ModelProfiles';
+import { FleetsSettings } from './FleetsSettings';
+import { usePickerFleets, FleetRow, LocalSection, customPickerLabel } from './PickerLocalSection';
 import { Fragment, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTabTransition } from '../lib/useTabTransition';
 import { TabSpinner } from './TabSpinner';
@@ -3304,6 +3306,8 @@ export function AvaChatPage() {
   // picker was built from the cloud catalogue only, so they never appeared.
   // Every server's models (part 6), from the list the sidecar keeps current.
   const localServers = useLocalServers();
+  // Your own fleets (plan 2026-12-09-custom-fleets): cloud ones beside ours, the rest in Local.
+  const yourFleets = usePickerFleets();
   const localGroup = useMemo(() => {
     const seen = new Set<string>();
     const models = localServers
@@ -4219,6 +4223,16 @@ export function AvaChatPage() {
         }]);
         break;
 
+      case 'picture_read_by':
+        // A fleet you built, Mixed: one line saying which cloud model read the
+        // picture, as in the extension (plan 2026-12-09-custom-fleets).
+        setMessages((prev) => [...prev, {
+          id: mkId(), role: 'system' as const,
+          text: tt('conversation.picture_read_by', 'Your picture was read by {model} in the cloud: your local model can’t see pictures.').replace('{model}', String((event as { model?: string }).model ?? '')),
+          timestamp: Date.now(),
+        }]);
+        break;
+
       case 'history_repaired':
         // Mirrors the extension: a quiet line, not an error.
         setMessages((prev) => [...prev, {
@@ -5091,9 +5105,10 @@ export function AvaChatPage() {
       const row = localGroup?.models.find((m) => m.id === model);
       return `${tt('dash.chat.local', 'Local')} · ${row ? row.name : localName(model.slice('generic:'.length))}`;
     }
+    if (model.startsWith('fleet:')) return customPickerLabel(model, yourFleets.all, []);
     const byok = byokModels.find((m) => m.id === model);
     return byok ? byok.name : model;
-  }, [model, byokModels, localGroup, locale]);
+  }, [model, byokModels, localGroup, locale, yourFleets]);
 
   // ── Keyframes style (injected once) ───────────────────────────────────────
   const keyframesStyle = `
@@ -5193,6 +5208,9 @@ export function AvaChatPage() {
                     );
                   });
                 })()}
+                {yourFleets.cloud.map((f) => <FleetRow key={f.id} fleet={f} activeModel={model} onPick={(id) => { setModel(id); setModelMenuOpen(false); }} />)}
+                {/* Local — always shown, just below the fleets (his ask, 9 Dec). */}
+                <LocalSection fleets={yourFleets.local} models={localGroup?.models ?? []} activeModel={model} onPick={(id) => { setModel(id); setModelMenuOpen(false); }} />
                 {/* Raw individual models (Qwen, MiniMax, etc.) are no
                     longer surfaced here for plan users — plans = the 3
                     modes only. The BYOK section below shows raw models
@@ -5203,7 +5221,7 @@ export function AvaChatPage() {
                 {/* Per-provider groups — mirrors the extension's ModelSelector:
                     alphabetical providers, available rows live, locked rows show
                     amber "Add key" and route to Settings → Models on click. */}
-                {MODEL_CATALOGUE.map((group) => (
+                {MODEL_CATALOGUE.filter((group) => group.id !== 'generic').map((group) => (
                   <div key={group.id}>
                     <div style={{ height: 1, background: 'rgba(49, 34, 68, 0.5)', margin: '6px 0' }} />
                     <div style={{ fontSize: 10, fontWeight: 600, color: '#6c7086', padding: '6px 10px 4px', textTransform: 'uppercase', letterSpacing: 0.8 }}>
@@ -14957,6 +14975,15 @@ export function SettingsPage() {
               ))}
             </div>
           )}
+        </div>
+
+        {/* Your own fleets (plan 2026-12-09-custom-fleets), above Advanced as in the extension. */}
+        <div style={sLabel}>{tt('dash.fleets.section', 'Your fleets')}</div>
+        <div style={{
+          background: 'rgba(26, 16, 40, 0.6)', border: '1px solid color-mix(in srgb, var(--accent) 12%, transparent)', borderRadius: 12,
+          marginBottom: 16, padding: 20,
+        }}>
+          <FleetsSettings />
         </div>
 
         {/* 7. Advanced (collapsible) */}

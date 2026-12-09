@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { getSidecar } from '../lib/sidecar';
 import { useModeAvailability, modeSubtitle, isModeListed } from '../lib/mode-availability';
 import { getKeyedProviders, buildModelCatalogue, resolveSidecarModel } from '../lib/chat-models';
+import { usePickerFleets, useLocalPickerModels, FleetRow, LocalSection, customPickerLabel } from './PickerLocalSection';
 
 /**
  * Compact model picker for the focused rooms (Health / Learning) — the same
@@ -50,6 +51,10 @@ export function RoomModelPicker() {
 
   const keyed = useMemo(() => getKeyedProviders(), [open]); // re-read when opening
   const catalogue = useMemo(() => buildModelCatalogue(keyed), [keyed]);
+  // Your own fleets and local models (plan 2026-12-09-custom-fleets): the same
+  // sections as the main chat's picker.
+  const yourFleets = usePickerFleets();
+  const localModels = useLocalPickerModels();
 
   const select = useCallback((id: string) => {
     setModelState(id);
@@ -63,9 +68,11 @@ export function RoomModelPicker() {
   const activeLabel = useMemo(() => {
     const orch = ORCHESTRATED.find((o) => o.id === model);
     if (orch) return orch.label.replace('✦ ', '');
+    const mine = customPickerLabel(model, yourFleets.all, localModels);
+    if (mine) return mine.replace('✦ ', '');
     for (const g of catalogue) { const m = g.models.find((mm) => mm.id === model); if (m) return m.name; }
     return model;
-  }, [model, catalogue]);
+  }, [model, catalogue, yourFleets, localModels]);
 
   const itemBase: React.CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '7px 10px', border: 'none', borderRadius: 6, fontSize: 12, textAlign: 'left', cursor: 'pointer', background: 'transparent' };
 
@@ -97,6 +104,9 @@ export function RoomModelPicker() {
               </button>
             );
           })}
+          {yourFleets.cloud.map((f) => <FleetRow key={f.id} fleet={f} activeModel={model} onPick={select} />)}
+          {/* Local — always shown, just below the fleets (his ask, 9 Dec). */}
+          <LocalSection fleets={yourFleets.local} models={localModels} activeModel={model} onPick={select} />
           {/* Per-provider models — live when keyed, otherwise route to Settings */}
           {catalogue.map((group) => (
             <div key={group.id}>
