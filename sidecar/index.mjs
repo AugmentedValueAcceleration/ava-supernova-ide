@@ -3932,6 +3932,11 @@ async function handleMessage(data) {
           case 'context_truncated':
             emit({ event: 'context_truncated', droppedCount: agentEvent.droppedCount });
             break;
+          case 'history_repaired':
+            // The window shows one quiet line, as the extension does; the detail stays in the log.
+            ideLog(`History repaired (${agentEvent.kind}): ${agentEvent.summary}`);
+            emit({ event: 'history_repaired' });
+            break;
           case 'picture_read_by':
             // A fleet you built, Mixed: a cloud seat read the picture the local model can't see.
             ideLog(`Picture read by ${agentEvent.model} (cloud)`);
