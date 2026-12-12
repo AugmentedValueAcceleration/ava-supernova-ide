@@ -134,10 +134,28 @@ async function loadLocale(code: string): Promise<void> {
   return p;
 }
 
+/**
+ * The system's language tag, matched to one this build can show.
+ *
+ * This used to be `navigator.language.split('-')[0]`, which turned "zh-CN" into
+ * "zh" — no such locale — so every Chinese system on auto-detect got English.
+ * Exact tag first, then Chinese by script/region (Traditional for TW/HK/MO or
+ * Hant), then the bare language ("pt-BR" → "pt").
+ */
+export function matchSupported(tag: string): string {
+  const all = supportedLocales();
+  const exact = all.find(c => c.toLowerCase() === tag.toLowerCase());
+  if (exact) return exact;
+  const lower = tag.toLowerCase();
+  if (lower.startsWith('zh')) return /-(tw|hk|mo|hant)\b/.test(lower) ? 'zh-TW' : 'zh-CN';
+  const base = lower.split('-')[0];
+  return all.find(c => c === base) || 'en';
+}
+
 /** Set locale. Call on startup or language switch. */
 export async function initLocale(locale?: string): Promise<void> {
   const stored = locale || localStorage.getItem('ava-ide-language') || 'auto';
-  const resolved = stored === 'auto' ? (navigator.language?.split('-')[0] || 'en') : stored;
+  const resolved = stored === 'auto' ? matchSupported(navigator.language || 'en') : stored;
 
   // Gate on what CAN be loaded, never on what IS loaded — see the file header.
   // Reading `translations[resolved]` here would pin every user to English now
@@ -203,13 +221,20 @@ export function getLocale(): string {
  * so the two never drift. Native names stay as-is; only "auto-detect" is
  * translated, so this is a function (resolved at render), not a const.
  */
-const LANGUAGE_CODES = ['en', 'zh-CN', 'es', 'fr', 'de', 'ja', 'ko', 'pt', 'ru', 'ar', 'hi'];
+// All twenty — the extension's picker lists the same twenty. This list stopped
+// at eleven, so nine languages the IDE ships could never be chosen.
+const LANGUAGE_CODES = [
+  'en', 'zh-CN', 'zh-TW', 'es', 'fr', 'de', 'ja', 'ko', 'pt', 'ru', 'ar', 'hi',
+  'it', 'nl', 'pl', 'tr', 'uk', 'vi', 'th', 'id',
+];
 
 // Native fallback names, used only if the runtime lacks Intl.DisplayNames
 // (WebView2/Chromium has it — this is belt-and-braces).
 const NATIVE_FALLBACK: Record<string, string> = {
   en: 'English', 'zh-CN': '中文（简体）', es: 'Español', fr: 'Français', de: 'Deutsch',
   ja: '日本語', ko: '한국어', pt: 'Português', ru: 'Русский', ar: 'العربية', hi: 'हिन्दी',
+  'zh-TW': '中文（繁體）', it: 'Italiano', nl: 'Nederlands', pl: 'Polski', tr: 'Türkçe',
+  uk: 'Українська', vi: 'Tiếng Việt', th: 'ไทย', id: 'Bahasa Indonesia',
 };
 
 const capitalise = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);

@@ -10225,10 +10225,13 @@ function localDeviceId(): string {
 }
 
 export function LearningLibraryPage() {
-  useLocale();
+  // In the user's language — the platform translates every course. The locale
+  // is part of the path, so switching language fetches the shelf again.
+  const libLocale = useLocale();
+  const libLocaleQs = libLocale && libLocale !== 'en' ? `&locale=${encodeURIComponent(libLocale)}` : '';
   const { data, loading, refetch } = // limit=100: the shelf and subject rows are derived from what we hold, so a
   // short page would silently drop entire shelves out of the filter.
-  usePublicData<{ paths: any[]; total: number }>('/learning/library?limit=100', { paths: [], total: 0 });
+  usePublicData<{ paths: any[]; total: number }>(`/learning/library?limit=100${libLocaleQs}`, { paths: [], total: 0 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<any>(null);
   const [search, setSearch] = useState('');
@@ -10309,7 +10312,7 @@ export function LearningLibraryPage() {
     setSelectedId(id);
     setOpenModules(new Set());
     try {
-      const res = await fetch(`https://avasupernova.com/api/learning/library/${id}`);
+      const res = await fetch(`https://avasupernova.com/api/learning/library/${id}${libLocaleQs.replace('&', '?')}`);
       const d = await res.json();
       if (d?.id) setDetail(d);
     } catch { /* */ }
@@ -10371,7 +10374,9 @@ export function LearningLibraryPage() {
       // Local-first: the course content is public, so build the curriculum
       // locally and write it to the local store — BYOK / not-signed-in users
       // can start library courses too. No account gate.
-      const res = await fetch(`https://avasupernova.com/api/learning/library/${id}`);
+      // In the user's language: the course is saved locally as fetched, so
+      // fetching English here kept it English for good.
+      const res = await fetch(`https://avasupernova.com/api/learning/library/${id}${libLocaleQs.replace('&', '?')}`);
       const d = await res.json();
       if (d?.title) {
         const [{ libraryPathToCurriculum }, { addLocalCourse }] = await Promise.all([
