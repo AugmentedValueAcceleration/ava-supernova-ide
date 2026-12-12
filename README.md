@@ -48,7 +48,7 @@ The areas in the sidebar, each with its own sub-pages:
 | **Profile** | What Ava knows about you — your training, eating, courses and projects, each line exactly as she sees it, with a switch to keep any of them to its own room; your name, picture and body basics |
 | **Memory** | Patterns, preferences, decisions |
 | **Usage & History** | A timeline of what you've spent over any period, money and tokens side by side, by model, room and mode, with a CSV export; your conversations; the audit log |
-| **Connections** | Your MCP servers — suggested ones (including Unreal Engine 5.8, inside the editor on your computer), your own, or Ava finds them; each tool asks before it runs, until you choose Always |
+| **Connections** | Your MCP servers — suggested ones (including Unreal Engine 5.8 and 5.9, inside the editor on your computer; in 5.9, chat with Ava in Unreal's own Assistant panel), your own, or Ava finds them; each tool asks before it runs, until you choose Always |
 | **Settings** | Keys, preferences, personalisation, and model profiles (temperature and answer length per model and per fleet, your own fleets included), and your own fleets |
 | **Help** | Support, releases, roadmap |
 
