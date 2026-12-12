@@ -13,6 +13,11 @@ import type { HealthProfile } from './health-store';
 // the record rather than merely disagreeing.
 import type { PlanMealMeta, PlanExerciseMeta } from '@ava/core/health/types';
 import { dataRoot } from './data-root';
+import { getLocale } from './i18n';
+import {
+  applyCatalogueNames, missingCatalogueSlugs, catalogueNamesUrl, mergeCatalogueNames, emptyCatalogueNames,
+  type CatalogueNames,
+} from '@ava/core/health/catalogue-names';
 
 // Account-scoped plans dir — ~/.ava/users/<id>/health/plans when signed in (the
 // same files the extension writes), ~/.ava/health/plans for BYOK / no-account.
@@ -134,8 +139,42 @@ function toSummary(p: HealthPlan): HealthPlanSummary {
   };
 }
 
-/** Read one plan by id. Null when missing / malformed / unknown schema. */
+// Plan rows that still carry the LIBRARY's name show it in the app's
+// language; rows the person named stay in their words (core
+// health/catalogue-names, the same rule the extension uses). Names are
+// fetched once per slug per language.
+let catNames: { locale: string; names: CatalogueNames; asked: Set<string> } = { locale: '', names: emptyCatalogueNames(), asked: new Set() };
+
+async function withNames(plan: HealthPlan): Promise<HealthPlan> {
+  const locale = getLocale();
+  if (catNames.locale !== locale) catNames = { locale, names: emptyCatalogueNames(), asked: new Set() };
+  const cur = catNames;
+  const miss = missingCatalogueSlugs([plan], cur.names);
+  const slugs = {
+    exercise: miss.exercise.filter((s) => !cur.asked.has(`e:${s}`)),
+    recipe: miss.recipe.filter((s) => !cur.asked.has(`r:${s}`)),
+  };
+  const url = catalogueNamesUrl(locale, slugs);
+  if (url) {
+    slugs.exercise.forEach((s) => cur.asked.add(`e:${s}`));
+    slugs.recipe.forEach((s) => cur.asked.add(`r:${s}`));
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) cur.names = mergeCatalogueNames(cur.names, await res.json() as Partial<CatalogueNames>);
+    } catch { /* offline: the saved names show, as before */ }
+  }
+  return applyCatalogueNames(plan, cur.names);
+}
+
+/** Read one plan by id, library-named rows in the app's language. Null when
+ *  missing / malformed / unknown schema. */
 export async function loadHealthPlan(id: string): Promise<HealthPlan | null> {
+  const plan = await readHealthPlan(id);
+  return plan ? withNames(plan) : null;
+}
+
+/** The plan exactly as stored (no name swap, no network). */
+async function readHealthPlan(id: string): Promise<HealthPlan | null> {
   try {
     const raw = await readTextFile(await planFile(id), { baseDir: BaseDirectory.Home });
     const parsed = JSON.parse(raw) as HealthPlan;
@@ -156,7 +195,7 @@ export async function loadHealthPlanIndex(): Promise<HealthPlanSummary[]> {
   const out: HealthPlanSummary[] = [];
   for (const e of entries) {
     if (!e.name || !e.name.endsWith('.json')) continue;
-    const p = await loadHealthPlan(e.name.slice(0, -'.json'.length));
+    const p = await readHealthPlan(e.name.slice(0, -'.json'.length));
     if (p) out.push(toSummary(p));
   }
   return out.sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
@@ -172,7 +211,7 @@ export async function saveHealthPlan(plan: HealthPlan): Promise<HealthPlanSummar
     const index = await loadHealthPlanIndex();
     for (const other of index) {
       if (other.id === plan.id || other.type !== plan.type || other.status !== 'active') continue;
-      const full = await loadHealthPlan(other.id);
+      const full = await readHealthPlan(other.id);
       if (full) {
         await writeTextFile(
           await planFile(other.id),
