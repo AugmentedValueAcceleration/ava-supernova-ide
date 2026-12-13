@@ -5442,7 +5442,10 @@ rl.on('line', async (line) => {
         .finally(() => { emitModels(); emit({ event: 'creative_changed' }); });
       break;
     case 'restore_image_step':
-      core.restoreImageStep(String(data.slug || ''), Number(data.number)).finally(() => { emitImageWork(); emit({ event: 'creative_changed' }); });
+      core.restoreImageStep(String(data.slug || ''), Number(data.number))
+        .then((step) => (step ? core.touchLibraryEntry(String(data.slug || ''), 'gimp') : null))
+        .catch(() => null)
+        .finally(() => { emitImageWork(); emit({ event: 'creative_changed' }); });
       break;
     case 'pick_image_option':
       core.pickImageOption(String(data.slug || ''), Number(data.index)).finally(emitImageWork);
