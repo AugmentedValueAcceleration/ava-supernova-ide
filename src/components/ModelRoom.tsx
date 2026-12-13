@@ -415,7 +415,11 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
                 )}
                 {active.finals?.map((f) => (
                   <div key={f.file} title={f.file} style={{ position: 'relative', flexShrink: 0, paddingRight: 6, paddingTop: 6 }}>
-                    <img src={fileUrl(f.path, v)} alt={f.file} style={{ ...CHECKER, height: 40, width: 40, objectFit: 'contain', borderRadius: 4, border: `1px solid ${BORDER}` }} />
+                    {/\.pdf$/i.test(f.file) ? (
+                      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 40, width: 40, borderRadius: 4, border: `1px solid ${BORDER}`, fontSize: 10, fontWeight: 600, color: '#8b8398' }}>PDF</span>
+                    ) : (
+                      <img src={fileUrl(f.path, v)} alt={f.file} style={{ ...CHECKER, height: 40, width: 40, objectFit: 'contain', borderRadius: 4, border: `1px solid ${BORDER}` }} />
+                    )}
                     <button aria-label={tt('dash.studio.finals_remove', 'Remove from finals')} title={tt('dash.studio.finals_remove', 'Remove from finals')}
                       onClick={() => { getSidecar().removeImageFinal(active.slug, f.file).catch(() => {}); }}
                       style={{ position: 'absolute', top: 0, right: 0, width: 16, height: 16, padding: 0, lineHeight: '14px', borderRadius: 999, border: 'none', background: 'rgba(0,0,0,0.8)', color: '#fff', fontSize: 10, cursor: 'pointer' }}>×</button>
