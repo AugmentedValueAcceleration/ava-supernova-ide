@@ -415,8 +415,8 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
                 )}
                 {active.finals?.map((f) => (
                   <div key={f.file} title={f.file} style={{ position: 'relative', flexShrink: 0, paddingRight: 6, paddingTop: 6 }}>
-                    {/\.pdf$/i.test(f.file) ? (
-                      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 40, width: 40, borderRadius: 4, border: `1px solid ${BORDER}`, fontSize: 10, fontWeight: 600, color: '#8b8398' }}>PDF</span>
+                    {/\.(pdf|psd)$/i.test(f.file) ? (
+                      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 40, width: 40, borderRadius: 4, border: `1px solid ${BORDER}`, fontSize: 10, fontWeight: 600, color: '#8b8398' }}>{f.file.split('.').pop()!.toUpperCase()}</span>
                     ) : (
                       <img src={fileUrl(f.path, v)} alt={f.file} style={{ ...CHECKER, height: 40, width: 40, objectFit: 'contain', borderRadius: 4, border: `1px solid ${BORDER}` }} />
                     )}
