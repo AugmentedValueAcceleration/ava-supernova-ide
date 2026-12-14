@@ -1801,7 +1801,7 @@ async function openWorkInGimp(slug) {
   const folder = modelFolder(slug, 'gimp');
   if (!folder || !existsSync(folder)) throw new Error('Could not find that work.');
   const gimp = await core.findGimp();
-  if (!gimp) throw new Error(`GIMP 3 isn’t installed, or Ava can’t find it. It’s free from ${core.GIMP_DOWNLOAD_URL}`);
+  if (!gimp) throw new Error(core.gimpMissingMessage());
   // Their own GIMP, with its window, detached. Every image, so a set opens as a set.
   const xcfs = readdirSync(folder).filter((f) => f.endsWith('.xcf')).map((f) => join(folder, f));
   const child = spawn(gimp.appPath, xcfs, { cwd: folder, detached: true, stdio: 'ignore' });
@@ -1812,8 +1812,8 @@ async function openWorkInGimp(slug) {
 
 async function emitGimpStatus(error) {
   try {
-    const { install, configured } = await core.gimpStatus();
-    emit({ event: 'gimp_status', path: install?.path ?? null, version: install?.version ?? null, source: install?.source ?? null, configured, ...(error ? { error } : {}) });
+    const { install, configured, note } = await core.gimpStatus();
+    emit({ event: 'gimp_status', path: install?.path ?? null, version: install?.version ?? null, source: install?.source ?? null, configured, ...(error || note ? { error: error || note } : {}) });
   } catch (err) {
     emit({ event: 'gimp_status', path: null, version: null, source: null, configured: null, error: error || err?.message });
   }
