@@ -4,7 +4,7 @@
 
 A desktop application built with **Tauri v2** (Rust), **React 19**, and a **Node.js engine** running `@ava/core` locally. The full agent — 80+ tools, 6 modes, a Brainstorm room, 24 specialist personas, local memory — with no browser and no VS Code required. And because it owns its whole stack, the IDE does the one thing the extension can't: **drive your entire machine.**
 
-> **Coming Q4 2026.** Free and open source. Your keys. Your machine. Your work.
+> **Available Q1 2027.** Free and open source. Your keys. Your machine. Your work.
 >
 > **Local-only.** The engine runs on your machine and your data stays there. Nothing is synced to a cloud.
 
