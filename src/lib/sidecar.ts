@@ -158,7 +158,9 @@ export interface SidecarEvent {
   found?: Array<{ baseUrl: string; name: string; models: string[] }>;
   baseUrl?: string;
   modelId?: string;
-  errorCode?: 'no_url' | 'unreachable';
+  errorCode?: 'no_url' | 'unreachable' | 'lmstudio_off';
+  /** local_servers_found: LM Studio is open but its server is off. */
+  lmStudioOff?: boolean;
   test?: { ok: boolean; reply?: string; firstTokenSeconds?: number; tokensPerSecond?: number; seconds?: number; error?: string };
   // local_models_detected — response to detect_local_models (Custom Model card).
   models?: string[];

@@ -197,7 +197,7 @@ const {
   ToolRegistry,
   ProviderRegistry,
   probeLocalServer, saveLocalServerInfo, readLocalServerInfo, setLocalModelContext,
-  readLocalServers, saveLocalServers, localServersFile, normaliseBaseUrl, findLocalServers, refreshLocalServers, testLocalModel, LocalServersProvider,
+  readLocalServers, saveLocalServers, localServersFile, normaliseBaseUrl, findLocalServers, refreshLocalServers, testLocalModel, LocalServersProvider, lmStudioServerOff, lmStudioOffAt,
   TaskManager,
   migrateGlobalTasksToSubfolder,
   runTaskOp,
@@ -4437,7 +4437,8 @@ async function detectLocalModels({ baseUrl, apiKey }) {
     const chat = probed.models.filter((m) => m.chat !== false);
     emit({ event: 'local_models_detected', baseUrl: url, models: chat.map((m) => m.id), info: chat });
   } catch (err) {
-    emit({ event: 'local_models_detected', baseUrl: url, models: [], errorCode: 'unreachable', error: err?.message });
+    const off = await lmStudioOffAt(url).catch(() => false);
+    emit({ event: 'local_models_detected', baseUrl: url, models: [], errorCode: off ? 'lmstudio_off' : 'unreachable', error: err?.message });
   }
 }
 
@@ -4970,7 +4971,10 @@ rl.on('line', async (line) => {
       emitLocalServers().catch(() => {});
       break;
     case 'find_local_servers':
-      findLocalServers().then((found) => emit({ event: 'local_servers_found', found })).catch(() => emit({ event: 'local_servers_found', found: [] }));
+      // LM Studio open with its server off looks like "no models": say so.
+      findLocalServers()
+        .then(async (found) => emit({ event: 'local_servers_found', found, lmStudioOff: await lmStudioServerOff(found).catch(() => false) }))
+        .catch(() => emit({ event: 'local_servers_found', found: [] }));
       break;
     case 'save_local_server':
       saveLocalServer(data).catch((err) => emit({ event: 'info', message: `Local server not saved: ${err?.message}` }));
