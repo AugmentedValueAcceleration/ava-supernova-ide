@@ -38,21 +38,6 @@ const NEGATIVE: Array<[string, string, string]> = [
 
 const NOTE_MAX = 2000;
 
-/** Stable per install, stored locally. Deliberately a random id rather than a
- *  hardware fingerprint: it exists to stop one person's rating counting twice,
- *  not to recognise anyone. Shared with ContentRating so a single install is
- *  one rater everywhere in the app. */
-function localDeviceId(): string {
-  const KEY = 'ava.device-id';
-  try {
-    let id = localStorage.getItem(KEY);
-    if (!id) { id = crypto.randomUUID(); localStorage.setItem(KEY, id); }
-    return id;
-  } catch {
-    return 'session-' + Math.random().toString(36).slice(2, 14);
-  }
-}
-
 interface Props {
   messageId: string;
   model?: string | null;
@@ -70,19 +55,16 @@ export function MessageFeedback({ messageId, model, mode, conversationId, visibl
   const [error, setError] = useState<string | null>(null);
 
   async function send(rating: 'up' | 'down', reason?: string, text?: string) {
-    // Kept on this computer and learned from always; sent to us only when
-    // Shared Learning is on in Settings (the sidecar decides, as the
-    // extension does).
+    // Kept on this computer and learned from, as in the extension. Never sent.
     const error = await rateMessageRequest({
       messageId, rating, reason: reason ?? null, note: text ?? null,
       model: model ?? 'unknown', mode: mode ?? 'code',
       timestamp: new Date().toISOString(),
       conversationId: conversationId ?? null,
-    }, localDeviceId());
+    });
     if (error) {
-      // Shown, never swallowed. Silent failure here means someone tells us
-      // five times that a reply was wrong and we hear none of it.
-      setError(error === 'Could not reach the server.' ? tt('feedback.send_failed', 'Could not reach the server.') : error);
+      // Shown, never swallowed.
+      setError(error);
       return false;
     }
     return true;

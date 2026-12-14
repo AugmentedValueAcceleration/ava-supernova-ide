@@ -529,8 +529,8 @@ export class SidecarManager {
   /** The Brainstorm room: one op of core's brainstormPage(); answers with a brainstorm_page_result event. */
   async brainstormPage(requestId: string, op: string, args: Record<string, unknown>): Promise<void> { await this.send({ cmd: 'brainstorm_page', requestId, op, args }); }
   /** The Profile page: each area as Ava sees it, after flipping one switch if `set` is given; answers with a profile_overview_result event. */
-  /** A thumbs up or down: kept and learned from locally always; sent to us only when share is true (Shared Learning on). Answers with rate_message_result. */
-  async rateMessage(requestId: string, entry: Record<string, unknown>, share: boolean, deviceId: string): Promise<void> { await this.send({ cmd: 'rate_message', requestId, entry, share, deviceId }); }
+  /** A thumbs up or down: kept on this computer and learned from; never sent. Answers with rate_message_result. */
+  async rateMessage(requestId: string, entry: Record<string, unknown>): Promise<void> { await this.send({ cmd: 'rate_message', requestId, entry }); }
   async profileOverview(requestId: string, set?: { section: string; visibility: 'everywhere' | 'room' }): Promise<void> { await this.send({ cmd: 'profile_overview', requestId, set }); }
   /** Ask whether memory v4 is on; answers with a memory_v4_status event. */
   async memoryV4Status(): Promise<void> { await this.send({ cmd: 'memory_v4_status' }); }

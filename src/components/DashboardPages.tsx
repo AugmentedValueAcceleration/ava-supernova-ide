@@ -43,7 +43,6 @@ import {
   GraduationCap as PhGraduationCap,
   Lightbulb as PhLightbulbRoom,
   ArrowsClockwise as PhArrowsClockwise,
-  Lightbulb as PhLightbulb,
   TestTube as PhTestTube,
   CloudSun as PhWeather,
   Clock as PhClock,
@@ -14184,7 +14183,6 @@ export function SettingsPage() {
   useLocale();
   const defaultSettings = {
     autoMemory: true,
-    contributeSharedLearning: false,
     permissionMode: 'balanced',
     streamResponses: true,
     language: 'auto',
@@ -14562,26 +14560,6 @@ export function SettingsPage() {
               </div>
             </div>
             <ToggleSwitch value={settings.autoMemory} onChange={v => saveImmediate('autoMemory', v)} />
-          </div>
-          <div style={divider} />
-          {/* Shared Learning */}
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', color: '#f9e2af' }}><PhLightbulb size={18} weight="duotone" /></span>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: '#cdd6f4' }}>{t('dash.settings.shared_learning')}</div>
-                  <div style={{ fontSize: 11, color: '#6c7086', marginTop: 2 }}>{t('dash.settings.shared_learning_desc')}</div>
-                </div>
-              </div>
-              <ToggleSwitch value={settings.contributeSharedLearning} onChange={v => saveImmediate('contributeSharedLearning', v)} />
-            </div>
-            <div style={{
-              fontSize: 11, marginTop: 8, paddingLeft: 32,
-              color: settings.contributeSharedLearning ? '#34d399' : '#6c7086',
-            }}>
-              {settings.contributeSharedLearning ? t('dash.settings.contributing') : t('dash.settings.learnings_local')}
-            </div>
           </div>
         </div>
 

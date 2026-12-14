@@ -5141,26 +5141,11 @@ rl.on('line', async (line) => {
       break;
     }
     case 'rate_message': {
-      // A rating, the same as the extension (14 Dec 2026): kept in
-      // ~/.ava/feedback.json and learned from always; sent to us only when
-      // Shared Learning is on, with a local model cut to its name.
+      // A rating, the same as the extension: kept in ~/.ava/feedback.json and
+      // learned from. Nothing is sent (Shared Learning removed 14 Dec 2026).
       (async () => {
         let ok = true; let error = null;
-        try { await core.recordFeedback(AVA_HOME, data.entry); } catch { /* best effort */ }
-        if (data.share) {
-          try {
-            const res = await fetch('https://avasupernova.com/api/feedback', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(core.sharedFeedback(data.entry, String(data.deviceId || ''))),
-            });
-            if (!res.ok) {
-              ok = false;
-              const d = await res.json().catch(() => ({}));
-              error = d?.error || `Could not send that (${res.status}).`;
-            }
-          } catch { ok = false; error = 'Could not reach the server.'; }
-        }
+        try { await core.recordFeedback(AVA_HOME, data.entry); } catch (err) { ok = false; error = err?.message || 'Could not save that.'; }
         emit({ event: 'rate_message_result', requestId: data.requestId, ok, error });
       })();
       break;
