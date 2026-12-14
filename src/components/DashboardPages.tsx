@@ -13771,7 +13771,7 @@ const localHint: React.CSSProperties = { fontSize: 10, color: '#6c7086', marginT
 
 function localDetectError(ev: SidecarEvent): string {
   if (ev.errorCode === 'no_url') return tt('dash.settings.local_enter_url', 'Enter the server’s address first.');
-  if (ev.errorCode === 'lmstudio_off') return tt('dash.settings.local_lmstudio_off', 'LM Studio is open, but its server is off. Switch it on in LM Studio’s Developer tab, then try again.');
+  if (ev.errorCode === 'lmstudio_off') return tt('dash.settings.local_lmstudio_off', 'LM Studio is open, but its server is off. In LM Studio, open Model Server on the left and switch on the toggle at the top, then try again.');
   const base = tt('dash.settings.local_unreachable', 'Could not reach that server.');
   return ev.error ? `${base} (${ev.error})` : base;
 }
@@ -13850,7 +13850,7 @@ function LocalServersSettings() {
           </button>
         </div>
         {!looking && lmStudioOff && (
-          <div style={{ fontSize: 10, color: '#fab387', marginBottom: 4 }}>{tt('dash.settings.local_lmstudio_off', 'LM Studio is open, but its server is off. Switch it on in LM Studio’s Developer tab, then try again.')}</div>
+          <div style={{ fontSize: 10, color: '#fab387', marginBottom: 4 }}>{tt('dash.settings.local_lmstudio_off', 'LM Studio is open, but its server is off. In LM Studio, open Model Server on the left and switch on the toggle at the top, then try again.')}</div>
         )}
         {!looking && notSaved.length === 0 && !(lmStudioOff && (found?.length ?? 0) === 0) && (
           <div style={{ fontSize: 10, color: '#6c7086' }}>
