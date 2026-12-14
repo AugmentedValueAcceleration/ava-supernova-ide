@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { tt } from '../lib/i18n';
+import { rateMessageRequest } from '../lib/feedback';
 
 /**
  * Thumbs up or down on one of Ava's replies, in the IDE.
@@ -69,29 +70,22 @@ export function MessageFeedback({ messageId, model, mode, conversationId, visibl
   const [error, setError] = useState<string | null>(null);
 
   async function send(rating: 'up' | 'down', reason?: string, text?: string) {
-    try {
-      const res = await fetch('https://avasupernova.com/api/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messageId, rating, reason: reason ?? null, note: text ?? null,
-          model: model ?? null, mode: mode ?? null,
-          conversationId: conversationId ?? null,
-          deviceId: localDeviceId(),
-        }),
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        setError(d?.error || `Could not send that (${res.status}).`);
-        return false;
-      }
-      return true;
-    } catch {
+    // Kept on this computer and learned from always; sent to us only when
+    // Shared Learning is on in Settings (the sidecar decides, as the
+    // extension does).
+    const error = await rateMessageRequest({
+      messageId, rating, reason: reason ?? null, note: text ?? null,
+      model: model ?? 'unknown', mode: mode ?? 'code',
+      timestamp: new Date().toISOString(),
+      conversationId: conversationId ?? null,
+    }, localDeviceId());
+    if (error) {
       // Shown, never swallowed. Silent failure here means someone tells us
       // five times that a reply was wrong and we hear none of it.
-      setError(tt('feedback.send_failed', 'Could not reach the server.'));
+      setError(error === 'Could not reach the server.' ? tt('feedback.send_failed', 'Could not reach the server.') : error);
       return false;
     }
+    return true;
   }
 
   async function pick(code: string) {
