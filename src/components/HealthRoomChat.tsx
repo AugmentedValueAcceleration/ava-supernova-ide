@@ -38,9 +38,8 @@ const rid = () => `hr-${++_rid}-${Date.now()}`;
  * Persistence for the Health room's messages. The HealthPage (and this room)
  * unmounts on navigation AND a full webview reload wipes JS memory — both would
  * otherwise clear the conversation. Two layers: a module cache for instant
- * restore across navigation, and sessionStorage of the messages so a reload
- * survives too (it clears when the webview truly closes, lining up with the
- * sidecar starting a fresh healthConversation). Cleared by the Clear button.
+ * restore across navigation, and localStorage of the messages so a reload and
+ * closing the app survive too. Cleared by the Clear button.
  */
 let healthRoomMessagesCache: RoomMessage[] | null = null;
 const HR_MSGS_KEY = 'ava-health-room-messages';
@@ -48,18 +47,17 @@ const HR_MSGS_KEY = 'ava-health-room-messages';
 // Main-chat → Health room handoff seed (the user's specific request, carried
 // from open_health_room's `primer`). Set by the handoff button before
 // navigating; drained on mount/activation and auto-sent so the conversation
-// continues. Module-level to survive the post-navigation mount. Consume-once,
-// empty-thread only.
+// continues. Module-level to survive the post-navigation mount. Consume-once.
 let pendingHealthSeed: string | null = null;
 export function seedHealthRoom(primer: string): void { pendingHealthSeed = primer ? primer.trim() : null; }
 function readRoomMessages(): RoomMessage[] | null {
-  try { const raw = sessionStorage.getItem(HR_MSGS_KEY); const v = raw ? JSON.parse(raw) : null; return Array.isArray(v) && v.length ? v : null; } catch { return null; }
+  try { const raw = localStorage.getItem(HR_MSGS_KEY); const v = raw ? JSON.parse(raw) : null; return Array.isArray(v) && v.length ? v : null; } catch { return null; }
 }
 function writeRoomMessages(messages: RoomMessage[]): void {
-  try { sessionStorage.setItem(HR_MSGS_KEY, JSON.stringify(messages)); } catch { /* quota / unavailable */ }
+  try { localStorage.setItem(HR_MSGS_KEY, JSON.stringify(messages)); } catch { /* quota / unavailable */ }
 }
 function clearRoomMessages(): void {
-  try { sessionStorage.removeItem(HR_MSGS_KEY); } catch { /* ignore */ }
+  try { localStorage.removeItem(HR_MSGS_KEY); } catch { /* ignore */ }
 }
 
 const STARTERS: Array<{ icon: string; labelKey: string; promptKey: string }> = [
@@ -74,7 +72,7 @@ const STARTERS: Array<{ icon: string; labelKey: string; promptKey: string }> = [
 export function HealthRoomChat({ active }: { active: boolean }) {
   useLocale();
   // Rehydrate so the conversation survives navigation (module cache) and a
-  // full reload (sessionStorage messages).
+  // full reload (localStorage messages).
   const [messages, setMessages] = useState<RoomMessage[]>(() => healthRoomMessagesCache ?? readRoomMessages() ?? []);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -89,7 +87,7 @@ export function HealthRoomChat({ active }: { active: boolean }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   // Snapshot messages (cheap module cache for navigation); persist to
-  // sessionStorage once a turn settles (gated on !streaming to avoid a
+  // localStorage once a turn settles (gated on !streaming to avoid a
   // serialize-per-token storm) so a reload restores them.
   useEffect(() => {
     healthRoomMessagesCache = messages;
@@ -184,7 +182,7 @@ export function HealthRoomChat({ active }: { active: boolean }) {
     setInput('');
     setAttachments([]);
     // Replay the restored conversation — the room rehydrates its bubbles from
-    // sessionStorage / the module cache, but the sidecar's health thread is
+    // localStorage / the module cache, but the sidecar's health thread is
     // IN-MEMORY, so a fresh sidecar would be answering about a conversation it
     // has never seen. Same contract the main chat and the Design dock use;
     // `messagesRef` is still pre-update here, so this is everything BEFORE the
@@ -223,30 +221,36 @@ export function HealthRoomChat({ active }: { active: boolean }) {
     const onAsk = (e: Event) => {
       const d = (e as CustomEvent<{ label: string; directive: string }>).detail;
       if (!d?.directive) return;
+      const history = messagesRef.current
+        .filter((m) => (m.role === 'user' || m.role === 'ava') && m.text.trim())
+        .map((m) => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text }));
       setMessages((prev) => [...prev, { id: rid(), role: 'user', text: d.label }, { id: rid(), role: 'ava', text: '', toolCalls: [] }]);
       setStreaming(true);
       getSidecar().waitForIdle().then(() => {
-        getSidecar().sendMessage(d.directive, undefined, undefined, 'health').catch(() => setStreaming(false));
+        getSidecar().sendMessage(d.directive, undefined, history.length ? history : undefined, 'health').catch(() => setStreaming(false));
       });
     };
     window.addEventListener('ava-health-room-ask', onAsk);
     return () => window.removeEventListener('ava-health-room-ask', onAsk);
   }, []);
 
-  // Drain the main-chat handoff seed on mount/activation: if this is a fresh
-  // thread, auto-send the user's carried request so Ava continues the
-  // conversation. Consume-once (null after) + empty-thread guard. The user's
+  // Drain the main-chat handoff seed on mount/activation: auto-send the
+  // user's carried request, after whatever the room already holds (its chat now
+  // outlives the app, so it is rarely empty). Consume-once (null after). The user's
   // message shows immediately so it never looks frozen, but the actual send
   // waits for the in-flight main-chat turn to finish — otherwise the sidecar
   // would fold it into that turn as an interjection.
   useEffect(() => {
-    if (active && pendingHealthSeed && messages.length === 0) {
+    if (active && pendingHealthSeed && !streaming) {
       const seed = pendingHealthSeed;
       pendingHealthSeed = null;
-      setMessages([{ id: rid(), role: 'user', text: seed }, { id: rid(), role: 'ava', text: '', toolCalls: [] }]);
+      const history = messagesRef.current
+        .filter((m) => (m.role === 'user' || m.role === 'ava') && m.text.trim())
+        .map((m) => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text }));
+      setMessages((prev) => [...prev, { id: rid(), role: 'user', text: seed }, { id: rid(), role: 'ava', text: '', toolCalls: [] }]);
       setStreaming(true);
       getSidecar().waitForIdle().then(() => {
-        getSidecar().sendMessage(seed, undefined, undefined, 'health').catch(() => setStreaming(false));
+        getSidecar().sendMessage(seed, undefined, history.length ? history : undefined, 'health').catch(() => setStreaming(false));
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -51,16 +51,16 @@ let pendingLearningSeed: string | null = null;
 export function seedLearningRoom(primer: string): void { pendingLearningSeed = primer ? primer.trim() : null; }
 
 // Per-course message persistence. A module cache gives instant restore across
-// navigation; sessionStorage (keyed by course) survives a full webview reload,
-// lining up with the sidecar keeping a per-course conversation alive. Cleared
-// by the Clear button for that course only.
+// navigation; localStorage (keyed by course) survives a reload and closing the
+// app, as the Design Studio chat does. Cleared by the Clear button for that
+// course only.
 const roomCache = new Map<string, RoomMessage[]>();
 const msgsKey = (courseId?: string) => `ava-learning-room-messages:${courseId || LOBBY}`;
 function readRoomMessages(courseId?: string): RoomMessage[] | null {
-  try { const raw = sessionStorage.getItem(msgsKey(courseId)); const v = raw ? JSON.parse(raw) : null; return Array.isArray(v) && v.length ? v : null; } catch { return null; }
+  try { const raw = localStorage.getItem(msgsKey(courseId)); const v = raw ? JSON.parse(raw) : null; return Array.isArray(v) && v.length ? v : null; } catch { return null; }
 }
 function writeRoomMessages(courseId: string | undefined, messages: RoomMessage[]): void {
-  try { sessionStorage.setItem(msgsKey(courseId), JSON.stringify(messages)); } catch { /* quota / unavailable */ }
+  try { localStorage.setItem(msgsKey(courseId), JSON.stringify(messages)); } catch { /* quota / unavailable */ }
 }
 
 const STARTERS: Array<{ Icon: typeof PhBookOpen; labelKey: string; promptKey: string }> = [
@@ -81,7 +81,7 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Snapshot to the module cache every change; persist to sessionStorage once a
+  // Snapshot to the module cache every change; persist to localStorage once a
   // turn settles (gated on !streaming to avoid a serialize-per-token storm).
   useEffect(() => {
     roomCache.set(courseId || LOBBY, messages);
@@ -168,7 +168,7 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
     setInput('');
     setAttachments([]);
     // Replay the restored conversation — the room rehydrates its bubbles from
-    // sessionStorage / the module cache, but the sidecar's per-course thread is
+    // localStorage / the module cache, but the sidecar's per-course thread is
     // IN-MEMORY, so a fresh sidecar would be answering about a conversation it
     // has never seen. Same contract the main chat and the Design dock use;
     // `messagesRef` is still pre-update here, so this is everything BEFORE the
@@ -211,20 +211,23 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
     return () => window.removeEventListener('ava-learning-seed', onSeed);
   }, [send]);
 
-  // Drain the main-chat handoff seed on mount/activation: if this is a fresh
-  // thread, auto-send the user's carried request so Ava continues the
-  // conversation. Consume-once (null after) + empty-thread guard. The user's
+  // Drain the main-chat handoff seed on mount/activation: auto-send the
+  // user's carried request, after whatever the room already holds (its chat now
+  // outlives the app, so it is rarely empty). Consume-once (null after). The user's
   // message + a streaming placeholder show immediately so it never looks frozen,
   // but the actual send waits for the in-flight main-chat turn to finish —
   // otherwise the sidecar would fold it into that turn as an interjection.
   useEffect(() => {
-    if (active && pendingLearningSeed && messages.length === 0) {
+    if (active && pendingLearningSeed && !streaming) {
       const seed = pendingLearningSeed;
       pendingLearningSeed = null;
-      setMessages([{ id: rid(), role: 'user', text: seed }, { id: rid(), role: 'ava', text: '', toolCalls: [] }]);
+      const history = messagesRef.current
+        .filter((m) => (m.role === 'user' || m.role === 'ava') && m.text.trim())
+        .map((m) => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text }));
+      setMessages((prev) => [...prev, { id: rid(), role: 'user', text: seed }, { id: rid(), role: 'ava', text: '', toolCalls: [] }]);
       setStreaming(true);
       getSidecar().waitForIdle().then(() => {
-        getSidecar().sendMessage(seed, undefined, undefined, 'learning', courseId).catch(() => setStreaming(false));
+        getSidecar().sendMessage(seed, undefined, history.length ? history : undefined, 'learning', courseId).catch(() => setStreaming(false));
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

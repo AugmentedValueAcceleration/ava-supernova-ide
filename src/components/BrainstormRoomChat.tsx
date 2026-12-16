@@ -39,16 +39,16 @@ const LOBBY = '__lobby__';
 
 
 // Per-course message persistence. A module cache gives instant restore across
-// navigation; sessionStorage (keyed by course) survives a full webview reload,
-// lining up with the sidecar keeping a per-course conversation alive. Cleared
-// by the Clear button for that course only.
+// navigation; localStorage (keyed by course) survives a reload and closing the
+// app, as the Design Studio chat does. Cleared by the Clear button for that
+// course only.
 const roomCache = new Map<string, RoomMessage[]>();
 const msgsKey = (courseId?: string) => `ava-brainstorm-room-messages:${courseId || LOBBY}`;
 function readRoomMessages(courseId?: string): RoomMessage[] | null {
-  try { const raw = sessionStorage.getItem(msgsKey(courseId)); const v = raw ? JSON.parse(raw) : null; return Array.isArray(v) && v.length ? v : null; } catch { return null; }
+  try { const raw = localStorage.getItem(msgsKey(courseId)); const v = raw ? JSON.parse(raw) : null; return Array.isArray(v) && v.length ? v : null; } catch { return null; }
 }
 function writeRoomMessages(courseId: string | undefined, messages: RoomMessage[]): void {
-  try { sessionStorage.setItem(msgsKey(courseId), JSON.stringify(messages)); } catch { /* quota / unavailable */ }
+  try { localStorage.setItem(msgsKey(courseId), JSON.stringify(messages)); } catch { /* quota / unavailable */ }
 }
 
 // The four kinds of fragment people bring.
@@ -71,7 +71,7 @@ export function BrainstormRoomChat({ active, courseId, seed }: { active: boolean
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Snapshot to the module cache every change; persist to sessionStorage once a
+  // Snapshot to the module cache every change; persist to localStorage once a
   // turn settles (gated on !streaming to avoid a serialize-per-token storm).
   useEffect(() => {
     roomCache.set(courseId || LOBBY, messages);
@@ -158,7 +158,7 @@ export function BrainstormRoomChat({ active, courseId, seed }: { active: boolean
     setInput('');
     setAttachments([]);
     // Replay the restored conversation — the room rehydrates its bubbles from
-    // sessionStorage / the module cache, but the sidecar's per-course thread is
+    // localStorage / the module cache, but the sidecar's per-course thread is
     // IN-MEMORY, so a fresh sidecar would be answering about a conversation it
     // has never seen. Same contract the main chat and the Design dock use;
     // `messagesRef` is still pre-update here, so this is everything BEFORE the

@@ -9145,13 +9145,13 @@ export function LearningRoomPage() {
   if (prevActiveRef.current !== activeCourseId) {
     if (!prevActiveRef.current && activeCourseId) {
       try {
-        const lobby = sessionStorage.getItem('ava-learning-room-messages:__lobby__');
+        const lobby = localStorage.getItem('ava-learning-room-messages:__lobby__');
         const destKey = `ava-learning-room-messages:${activeCourseId}`;
-        if (lobby && !sessionStorage.getItem(destKey)) {
-          sessionStorage.setItem(destKey, lobby);
-          sessionStorage.removeItem('ava-learning-room-messages:__lobby__');
+        if (lobby && !localStorage.getItem(destKey)) {
+          localStorage.setItem(destKey, lobby);
+          localStorage.removeItem('ava-learning-room-messages:__lobby__');
         }
-      } catch { /* sessionStorage unavailable */ }
+      } catch { /* localStorage unavailable */ }
     }
     prevActiveRef.current = activeCourseId;
   }
