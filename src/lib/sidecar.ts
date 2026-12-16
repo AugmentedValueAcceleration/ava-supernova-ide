@@ -606,6 +606,9 @@ export class SidecarManager {
   /** A 3D model back to an earlier step, textures and all. */
   async restoreModelStep(slug: string, number: number): Promise<void> { await this.send({ cmd: 'restore_model_step', slug, number }); }
   async pickImageOption(slug: string, index: number): Promise<void> { await this.send({ cmd: 'pick_image_option', slug, index }); }
+  /** One of the versions on the stage becomes the model. */
+  async pickModelOption(slug: string, set: string, index: number): Promise<void> { await this.send({ cmd: 'pick_model_option', slug, set, index }); }
+  async addModelArt(slug: string, path: string): Promise<void> { await this.send({ cmd: 'add_model_art', slug, path }); }
   async addImageArt(slug: string, path: string): Promise<void> { await this.send({ cmd: 'add_image_art', slug, path }); }
   async openWorkInGimp(slug: string): Promise<void> { await this.send({ cmd: 'open_work_in_gimp', slug }); }
   async gimpStatus(): Promise<void> { await this.send({ cmd: 'gimp_status' }); }

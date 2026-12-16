@@ -35,9 +35,10 @@ export interface IdeModel {
   blenderVersion?: string;
   /** GIMP work: how many images are in it. */
   imageCount?: number;
-  /** GIMP work: versions waiting on the stage for them to pick. */
-  options?: null | { question: string; items: Array<{ label: string; note?: string; path: string }> };
-  /** GIMP work: their own art, for Ava to test against. */
+  /** Versions on the stage for them to choose between. A 3D model's can be
+   *  turned (glbPath), and stay to look at once one is chosen (picked). */
+  options?: null | { set?: string; question: string; picked?: number; items: Array<{ label: string; note?: string; path: string; glbPath?: string; triangles?: number }> };
+  /** Their own art, for Ava to use or test against. */
   references?: string[];
   /** GIMP work: the finished files. */
   finals?: Array<{ file: string; path: string }>;
@@ -79,7 +80,10 @@ export function modelPanelSummary(m: IdeModel | null, gimp = false, work: string
   if (!b) return `${roster} ${head} · no brief yet`;
   const status = b.status === 'agreed' ? 'brief AGREED by them' : `brief waiting for their agreement${b.editedByPerson ? ' — THEY EDITED IT, work from their version' : ''}`;
   const art = m.references?.length ? ` · their art in references/: ${m.references.join(', ')}` : '';
-  const waiting = m.options ? ` · OPTIONS ON THE STAGE waiting for their pick: ${m.options.question}` : '';
+  const opt = m.options;
+  const waiting = !opt ? '' : opt.picked === undefined
+    ? ` · OPTIONS ON THE STAGE waiting for their pick: ${opt.question} (${opt.items.map((o) => `"${o.label}"`).join(', ')})`
+    : ` · THEY CHOSE "${opt.items[opt.picked]?.label}", which is the model now; the other versions are still there: ${opt.items.filter((_, i) => i !== opt.picked).map((o) => `"${o.label}"`).join(', ')}`;
   const finals = m.finals?.length ? ` · marked final: ${m.finals.map((f) => f.file).join(', ')}` : '';
   const designs = (m.versions?.length ?? 0) > 1 ? ` · designs on their tiles: ${m.versions!.map((d, i) => `${String.fromCharCode(65 + i)} = ${d}`).join(', ')}${m.main ? ` · THEIR MAIN DESIGN: ${m.main}` : ''}` : '';
   return `${roster} ${head} · ${status}${art}${finals}${designs}${waiting} · ${b.fields.map((f) => `${f.label}: ${f.value}`).join(' · ')}`;
@@ -156,12 +160,23 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
     window.dispatchEvent(new CustomEvent('ava-design-new'));
   };
   const [note, setNote] = useState<string | null>(null);
+  /** The model their Blender has open with unsaved work, after a click that would have replaced it. */
+  const [unsaved, setUnsaved] = useState<string | null>(null);
+  /** A version they are looking at again, after choosing one. */
+  const [option, setOption] = useState<number | null>(null);
 
   useEffect(() => {
     const sc = getSidecar();
     const handler = (e: SidecarEvent) => {
       if (e.event === room.listed) setModels(((e as unknown as { models?: IdeModel[] }).models) ?? []);
-      if (e.event === 'image_art_added') sayToAva(`I've added my art: ${(e as unknown as { file: string }).file}. Use it to test the work against.`);
+      if (e.event === 'image_art_added') sayToAva(`I've added my art: ${(e as unknown as { file: string }).file}. ${tool === 'gimp' ? 'Use it to test the work against.' : 'Have a look at it.'}`);
+      // Said only once it has happened: their Blender may be holding the file.
+      if (e.event === 'model_replaced') {
+        const r = e as unknown as { picked?: string; step?: number };
+        setUnsaved(null); setOption(null);
+        sayToAva(r.picked ? `I pick "${r.picked}".` : `I've gone back to step ${r.step}. Carry on from there.`);
+      }
+      if (e.event === 'model_unsaved_in_blender') setUnsaved((e as unknown as { slug: string }).slug);
       if (e.event === 'model_action_result') {
         const r = e as unknown as { ok: boolean; error?: string };
         setNote(r.ok ? null : r.error ?? null);
@@ -182,7 +197,7 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
   const [choosing, setChoosing] = useState<string | null>(null);
   const [confirmingVersion, setConfirmingVersion] = useState(false);
   useEffect(() => { setConfirmingVersion(false); }, [choosing]);
-  useEffect(() => { setViewing(null); }, [active?.slug, active?.history?.length]);
+  useEffect(() => { setViewing(null); setOption(null); setUnsaved(null); }, [active?.slug, active?.history?.length]);
   const latestStep = active?.history?.[active.history.length - 1]?.number;
   const latestLabel = active?.history?.[active.history.length - 1]?.label;
   const lookingAt = viewing !== null && viewing !== latestStep ? active?.history?.find((s) => s.number === viewing) : undefined;
@@ -195,9 +210,14 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
   };
   const versionPath = (name: string) => `${active?.folder}/${name}.png`;
   const goBack = (number: number) => {
-    (tool === 'gimp' ? getSidecar().restoreImageStep(active!.slug, number) : getSidecar().restoreModelStep(active!.slug, number)).catch(() => {});
+    if (tool !== 'gimp') { getSidecar().restoreModelStep(active!.slug, number).catch(() => {}); return; }
+    getSidecar().restoreImageStep(active!.slug, number).catch(() => {});
     sayToAva(`I've gone back to step ${number}. Carry on from there.`);
   };
+  const pickOption = (index: number) => { getSidecar().pickModelOption(active!.slug, active!.options!.set!, index).catch(() => {}); };
+  // 3D versions: on the stage until one is chosen, then on a strip below the model.
+  const turnable = tool === 'blender' ? active?.options ?? undefined : undefined;
+  const again = turnable?.picked !== undefined && option !== null && option !== turnable.picked ? turnable.items[option] : undefined;
   useEffect(() => { if (models) onRoster?.(models.map((m) => m.name)); }, [models, onRoster]);
   // A brief waiting for them: slide the chat down so the card has the room.
   // Agreeing sends a message to Ava, and that brings the chat back up.
@@ -228,8 +248,8 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
   const addArt = async (slug: string) => {
     try {
       const { open } = await import('@tauri-apps/plugin-dialog');
-      const picked = await open({ multiple: false, title: tt('dash.studio.add_art', 'Add your art'), filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
-      if (typeof picked === 'string') await getSidecar().addImageArt(slug, picked);
+      const picked = await open({ multiple: false, title: tt('dash.studio.add_art', 'Add your art'), filters: [tool === 'gimp' ? { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] } : { name: 'Pictures and models', extensions: ['png', 'jpg', 'jpeg', 'webp', 'tga', 'exr', 'hdr', 'glb', 'fbx', 'obj'] }] });
+      if (typeof picked === 'string') await (tool === 'gimp' ? getSidecar().addImageArt(slug, picked) : getSidecar().addModelArt(slug, picked));
     } catch { /* dialog unavailable or cancelled */ }
   };
   return (
@@ -270,7 +290,7 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
             ))}
           </div>
         )}
-        {tool === 'gimp' && active && (
+        {active && (
           <button style={{ ...btn(), flexShrink: 0 }} onClick={() => { void addArt(active.slug); }}>{tt('dash.studio.add_art', 'Add your art')}</button>
         )}
         {!!models?.length && !fresh && (
@@ -293,6 +313,11 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
           />
         )}
       </div>
+      {active && unsaved === active.slug && (
+        <p role="alert" style={{ flexShrink: 0, fontSize: 12, color: '#cdd6f4', margin: '0 0 12px', borderRadius: 8, border: '1px solid rgba(245,158,11,0.4)', background: 'rgba(245,158,11,0.1)', padding: '8px 12px' }}>
+          {tt('dash.studio.blender_unsaved', 'This model is open in Blender with changes that aren’t saved. Save it there first, then try again.')}
+        </p>
+      )}
       {note && <p style={{ fontSize: 12, color: '#f38ba8', margin: '0 0 8px' }}>{note}</p>}
       {active && confirming === active.slug && !busy && (
         <div style={{ marginBottom: 12, flexShrink: 0, borderRadius: 12, border: '1px solid rgba(239,68,68,0.3)', background: 'rgba(239,68,68,0.05)', padding: '12px 16px' }}>
@@ -328,7 +353,18 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
         <div style={{ flex: 1, minHeight: 0, display: 'grid', gap: 16, overflow: 'hidden', gridTemplateColumns: 'minmax(280px, 380px) 1fr' }}>
           <BriefCard key={active.slug + (active.brief?.status ?? '') + (active.brief?.fields ?? []).map((f) => f.value).join('|')} model={active} tool={tool} />
           <div style={{ minHeight: 0, display: 'flex', flexDirection: 'column', borderRadius: 12, border: `1px solid ${BORDER}`, overflow: 'hidden' }}>
-            {tool === 'gimp' && active.options ? (
+            {turnable && turnable.picked === undefined && !lookingAt ? (
+              <ModelOptionsStage options={turnable} busy={busy} onPick={pickOption} />
+            ) : again ? (
+              <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                <LazyModelViewer fill src={fileUrl(again.glbPath, turnable!.set!)!} poster={fileUrl(again.path, turnable!.set!)} alt={again.label} />
+                <div style={{ position: 'absolute', left: 12, right: 12, top: 12, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, borderRadius: 8, background: 'rgba(0,0,0,0.7)', padding: '8px 12px' }}>
+                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12, color: '#e7e3ee' }}>{again.label}</span>
+                  <button style={btn()} onClick={() => setOption(null)}>{tt('dash.studio.step_latest', 'Back to latest')}</button>
+                  <button style={{ ...btn(true), opacity: busy ? 0.4 : 1, cursor: busy ? 'not-allowed' : 'pointer' }} disabled={busy} onClick={() => pickOption(option!)}>{tt('dash.studio.version_main', 'Make this the main one')}</button>
+                </div>
+              </div>
+            ) : tool === 'gimp' && active.options ? (
               <OptionsStage model={active} onPick={(index, label) => {
                 getSidecar().pickImageOption(active.slug, index).catch(() => {});
                 sayToAva(`I pick "${label}".`);
@@ -394,11 +430,23 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
                 ))}
               </div>
             )}
+            {turnable?.picked !== undefined && (
+              <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', borderTop: `1px solid ${BORDER}`, padding: '8px 12px' }}>
+                <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1.2, color: '#8b8398' }}>{tt('dash.studio.versions', 'Designs')}</span>
+                {turnable.items.map((o, i) => (
+                  <button key={o.path} title={o.label} onClick={() => { setViewing(null); setOption(i === turnable.picked ? null : i); }}
+                    style={{ position: 'relative', flexShrink: 0, height: 48, width: 64, padding: 0, overflow: 'hidden', cursor: 'pointer', background: 'transparent', borderRadius: 4, border: `1px solid ${(option ?? turnable.picked) === i ? '#a855f7' : BORDER}` }}>
+                    <img src={fileUrl(o.path, turnable.set!)} alt={o.label} style={{ ...CHECKER, height: '100%', width: '100%', objectFit: 'contain' }} />
+                    {turnable.picked === i && <span style={{ position: 'absolute', left: 0, top: 0, borderBottomRightRadius: 4, background: 'rgba(0,0,0,0.8)', padding: '0 4px', fontSize: 10, color: '#e7e3ee' }}>★</span>}
+                  </button>
+                ))}
+              </div>
+            )}
             {!!active.history?.length && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', borderTop: `1px solid ${BORDER}`, padding: '8px 12px' }}>
                 <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1.2, color: '#8b8398' }}>{tt('dash.studio.history', 'History')}</span>
                 {active.history.map((s) => (
-                  <button key={s.number} title={`${tt('dash.studio.step', 'Step {n}').replace('{n}', String(s.number))}: ${s.label}`} onClick={() => { setChoosing(null); setViewing(s.number); }}
+                  <button key={s.number} title={`${tt('dash.studio.step', 'Step {n}').replace('{n}', String(s.number))}: ${s.label}`} onClick={() => { setChoosing(null); setOption(null); setViewing(s.number); }}
                     style={{ flexShrink: 0, height: 40, width: 40, padding: 0, overflow: 'hidden', cursor: 'pointer', background: 'transparent', borderRadius: 4, border: `1px solid ${(viewing ?? latestStep) === s.number ? '#a855f7' : BORDER}` }}>
                     {s.path ? <img src={fileUrl(s.path, s.at)} alt={s.label} style={{ ...CHECKER, height: '100%', width: '100%', objectFit: 'contain' }} /> : <span style={{ fontSize: 10, color: '#8b8398' }}>{s.number}</span>}
                   </button>
@@ -445,6 +493,37 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Versions of a 3D model: each one turns, so the choice has its own button. */
+function ModelOptionsStage({ options, busy, onPick }: { options: NonNullable<IdeModel['options']>; busy: boolean; onPick: (index: number) => void }) {
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto', padding: 16, gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+        <p style={{ minWidth: 0, flex: 1, fontSize: 13, color: '#cdd6f4', margin: 0 }}>{options.question}</p>
+        <span style={{ flexShrink: 0, borderRadius: 999, padding: '2px 8px', fontSize: 10, fontWeight: 500, background: 'rgba(240,162,75,0.14)', color: '#f0a24b' }}>
+          {tt('dash.studio.model.proposed', 'Waiting for you')}
+        </span>
+      </div>
+      <div style={{ display: 'grid', flex: 1, gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gridAutoRows: 'minmax(340px, 1fr)' }}>
+        {options.items.map((o, i) => (
+          <div key={o.path} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden', borderRadius: 12, border: `1px solid ${BORDER}` }}>
+            <LazyModelViewer fill src={fileUrl(o.glbPath, options.set!)!} poster={fileUrl(o.path, options.set!)} alt={o.label} />
+            <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 6, borderTop: `1px solid ${BORDER}`, padding: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 500, color: '#cdd6f4' }}>{o.label}</span>
+                {typeof o.triangles === 'number' && <span style={{ flexShrink: 0, fontSize: 11, color: '#8b8398' }}>{o.triangles.toLocaleString()} tris</span>}
+              </div>
+              {o.note && <span style={{ fontSize: 11, color: '#8b8398', lineHeight: 1.6 }}>{o.note}</span>}
+              <button style={{ ...btn(true), alignSelf: 'flex-start', padding: '4px 12px', opacity: busy ? 0.4 : 1, cursor: busy ? 'not-allowed' : 'pointer' }} disabled={busy} onClick={() => onPick(i)} aria-label={`${tt('dash.studio.version_main', 'Make this the main one')}: ${o.label}`}>
+                {tt('dash.studio.version_main', 'Make this the main one')}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

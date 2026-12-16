@@ -1537,6 +1537,12 @@ async function readCreativeIndex() {
   } catch { return []; }
 }
 
+/** Going back or picking didn't happen: say why, in the room. */
+function modelNotReplaced(slug, err) {
+  if (err instanceof core.UnsavedInBlenderError) emit({ event: 'model_unsaved_in_blender', slug });
+  else emit({ event: 'model_action_result', ok: false, error: err?.message || 'That did not work.' });
+}
+
 async function emitModels() {
   try {
     const [models, items] = await Promise.all([core.listModels(), readCreativeIndex()]);
@@ -1557,6 +1563,11 @@ async function emitModels() {
           triangles: entry?.triangles,
           sizeM: entry?.sizeM,
           blenderVersion: entry?.blenderVersion,
+          references: m.references,
+          options: m.options ? {
+            set: m.options.set, question: m.options.question, picked: m.options.picked,
+            items: m.options.options.map((o) => ({ label: o.label, note: o.note, triangles: o.triangles, path: join(core.modelsDir(), m.slug, o.preview), glbPath: join(core.modelsDir(), m.slug, o.glb) })),
+          } : null,
           // Every saved step, with its picture: the same strip as the GIMP room.
           history: m.history.map((s) => ({ number: s.number, label: s.label, at: s.at, path: s.preview ? join(core.modelsDir(), m.slug, s.preview) : undefined })),
           brief: m.brief ? {
@@ -1688,7 +1699,7 @@ function watchModels() {
     mkdirSync(core.imagesDir(), { recursive: true });
     modelsWatcher = fsWatch(creativeRoot(), { recursive: true }, (_type, file) => {
       const f = String(file || '').replace(/\\/g, '/');
-      if (f !== 'metadata.json' && !/^(blender|gimp)\/[^/]+\/(brief|options|finals|history|main)\.json$/.test(f)) return;
+      if (f !== 'metadata.json' && !/^(blender|gimp)\/[^/]+\/(brief|options|finals|history|main)\.json$/.test(f) && !/^blender\/[^/]+\/options\/[^./][^/]*\/set\.json$/.test(f)) return;
       clearTimeout(modelsTimer);
       modelsTimer = setTimeout(() => { emitModels(); emitImageWork(); emit({ event: 'creative_changed' }); }, 400);
     });
@@ -5460,9 +5471,27 @@ rl.on('line', async (line) => {
     }
     case 'restore_model_step':
       core.restoreModelStep(String(data.slug || ''), Number(data.number))
-        .then((step) => (step ? core.touchLibraryEntry(String(data.slug || '')) : null))
-        .catch(() => null)
+        .then(async (step) => {
+          if (!step) return;
+          await core.touchLibraryEntry(String(data.slug || '')).catch(() => {});
+          emit({ event: 'model_replaced', slug: data.slug, step: Number(data.number) });
+        })
+        .catch((err) => modelNotReplaced(data.slug, err))
         .finally(() => { emitModels(); emit({ event: 'creative_changed' }); });
+      break;
+    case 'pick_model_option':
+      // Their click on the stage: that version is the model from now on.
+      core.pickModelOption(String(data.slug || ''), String(data.set || ''), Number(data.index))
+        .then((chosen) => { if (chosen) emit({ event: 'model_replaced', slug: data.slug, picked: chosen.label }); })
+        .catch((err) => modelNotReplaced(data.slug, err))
+        .finally(() => { emitModels(); emit({ event: 'creative_changed' }); });
+      break;
+    case 'add_model_art':
+      core.addModelReference(String(data.slug || ''), String(data.path || '')).then((res) => {
+        emitModels();
+        if (res.ok) emit({ event: 'image_art_added', slug: data.slug, file: res.file });
+        else emit({ event: 'model_action_result', ok: false, error: res.error });
+      }).catch((err) => emit({ event: 'model_action_result', ok: false, error: err?.message || 'Could not add that art' }));
       break;
     case 'restore_image_step':
       core.restoreImageStep(String(data.slug || ''), Number(data.number))
