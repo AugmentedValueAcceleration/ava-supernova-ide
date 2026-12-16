@@ -3811,6 +3811,16 @@ async function handleMessage(data) {
       }
     }
 
+    // One of her own rooms or features named in the main chat: the matching
+    // docs go beside the message, like the memories. Mirrors the extension.
+    if (activeLane === 'main' && data.content) {
+      try {
+        if (core.addPlatformDocs(conversation, data.content)) messages = conversation.getMessages();
+      } catch (err) {
+        emit({ event: 'info', message: `Docs lookup failed: ${err.message}` });
+      }
+    }
+
     // Check if conductor orchestration is needed (plan, teach, security, brainstorm modes)
     let conductorContext = null;
     // Talk is read-only, so if the team is asked for it is the planning team —
