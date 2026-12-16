@@ -201,6 +201,7 @@ const {
   TaskManager,
   migrateGlobalTasksToSubfolder,
   runTaskOp,
+  libraryIndexOp,
   taskManagerFor,
   setLogSink,
   describeCompressionReport,
@@ -314,6 +315,9 @@ if (process.env.AVA_ONESHOT === '1' || process.argv.includes('--oneshot')) {
       // same core operation the sidecar runs, so tasks never need a key.
       const args = job.args || {};
       out({ ok: true, result: await runTaskOp(taskManagerFor(AVA_HOME, args.projectRoot), String(job.op || ''), args) });
+    } else if (job.cmd === 'library_index') {
+      // A Library save, rename or delete with no chat sidecar running.
+      out({ ok: true, result: await libraryIndexOp(String(job.op || ''), job.args || {}) });
     } else if (job.cmd === 'test_provider_key') {
       const result = await testProviderKey(String(job.provider || ''), String(job.apiKey || ''));
       out({ ok: true, result });
@@ -1720,8 +1724,7 @@ async function deleteModel(slug, tool) {
   const entryId = tool === 'gimp' ? `gimp_${slug}` : tool === 'upload' ? `upload_${slug}` : `model_${slug}`;
   if (!folder) throw new Error('Not a model folder.');
   await rm(folder, { recursive: true, force: true });
-  const items = await readCreativeIndex();
-  await writeFile(join(creativeRoot(), 'metadata.json'), JSON.stringify(items.filter((i) => i.id !== entryId), null, 2), 'utf-8');
+  await core.removeLibraryEntries([entryId]);
   emit({ event: 'model_action_result', ok: true, action: 'delete' });
   if (tool === 'gimp') emitImageWork(); else emitModels();
   emit({ event: 'creative_changed' });
@@ -4924,6 +4927,12 @@ rl.on('line', async (line) => {
     // A task screen's read or write (30 Nov 2026): one core operation on the
     // shared task files, under the lock. The screens used to write the files
     // themselves. Answers with tasks_result for the same requestId.
+    case 'library_index':
+      // The Library's list has one safe writer, in core (locked, swapped in whole).
+      core.libraryIndexOp(String(data.op || ''), data.args || {})
+        .then((result) => emit({ event: 'library_index_result', requestId: data.requestId, ok: true, result }))
+        .catch((err) => emit({ event: 'library_index_result', requestId: data.requestId, ok: false, error: err instanceof Error ? err.message : String(err) }));
+      break;
     case 'tasks':
       (async () => {
         try {

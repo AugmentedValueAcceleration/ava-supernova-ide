@@ -12,10 +12,12 @@
  * items array. The OutputCard component renders each entry.
  */
 
-import { writeFile, writeTextFile, readFile, readTextFile, mkdir, stat, BaseDirectory, remove } from '@tauri-apps/plugin-fs';
+import { writeFile, readFile, readTextFile, mkdir, stat, BaseDirectory, remove } from '@tauri-apps/plugin-fs';
 import { homeDir, join } from '@tauri-apps/api/path';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { dataRoot } from './data-root';
+import { runOneshot } from './oneshot';
+import { getSidecar, type SidecarEvent } from './sidecar';
 import { useEffect, useState, useCallback } from 'react';
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -102,12 +104,37 @@ async function readLocalMetadata(): Promise<GalleryItem[]> {
   }
 }
 
-async function writeLocalMetadata(items: GalleryItem[]): Promise<void> {
-  await mkdir(await creativeDir(), { baseDir: BaseDirectory.Home, recursive: true }).catch(() => {});
-  await writeTextFile(await metadataRel(), JSON.stringify(items, null, 2), { baseDir: BaseDirectory.Home });
+let nextRequest = 0;
+
+/** Change the list through core's one safe writer (locked, swapped in whole,
+ *  never over a list that couldn't be read). Without a chat sidecar (no key
+ *  yet) a one-off job does it, so the Library never needs a key. */
+async function changeLocalMetadata(op: 'put' | 'remove' | 'rename', args: Record<string, unknown>): Promise<{ changed: boolean }> {
+  await dataRoot(); // the account-era merge finishes before anything is written
+  const sc = getSidecar();
+  let result: { changed: boolean };
+  if (!sc.isReady) {
+    result = (await runOneshot<{ result: { changed: boolean } }>({ cmd: 'library_index', op, args }, 30_000)).result;
+  } else {
+    const requestId = `library-${Date.now()}-${nextRequest++}`;
+    result = await new Promise((resolve, reject) => {
+      const handler = (e: SidecarEvent) => {
+        const m = e as unknown as { event: string; requestId?: string; ok?: boolean; result?: { changed: boolean }; error?: string };
+        if (m.event !== 'library_index_result' || m.requestId !== requestId) return;
+        sc.offAny(handler);
+        clearTimeout(timer);
+        if (m.ok && m.result) resolve(m.result);
+        else reject(new Error(m.error || 'The Library could not be saved.'));
+      };
+      const timer = setTimeout(() => { sc.offAny(handler); reject(new Error('The Library did not answer.')); }, 20_000);
+      sc.onAny(handler);
+      void sc.libraryIndex(requestId, op, args).catch((err: unknown) => { sc.offAny(handler); clearTimeout(timer); reject(err); });
+    });
+  }
   // Every save AND delete funnels through here, so it's the one place that has
   // to tell the storage bars (Command Centre + Library) the footprint moved.
   try { window.dispatchEvent(new CustomEvent('ava-storage-changed')); } catch { /* non-DOM caller */ }
+  return result;
 }
 
 /** Write the binary bytes of a generation to disk and return the Tauri
@@ -160,8 +187,8 @@ async function deleteFromDisk(localPath: string): Promise<void> {
 /** Remove a local creative asset's metadata entry so it doesn't reappear after
  *  the Library deletes its file. Shared metadata.json is the source of truth. */
 export async function removeLocalCreative(id: string): Promise<void> {
-  const meta = await readLocalMetadata();
-  await writeLocalMetadata(meta.filter((m) => m.id !== id)).catch(() => {});
+  await changeLocalMetadata('remove', { ids: [id] })
+    .catch((err) => console.warn('[creative-gallery] remove failed:', err));
 }
 
 /** Rename a stored asset. Only the metadata `title` changes — the file on disk
@@ -172,12 +199,8 @@ export async function removeLocalCreative(id: string): Promise<void> {
 export async function renameLocalCreative(id: string, title: string): Promise<string | null> {
   const next = title.trim();
   if (!next) return null;
-  const meta = await readLocalMetadata();
-  const item = meta.find((m) => m.id === id);
-  if (!item) return null;
-  item.title = next;
-  await writeLocalMetadata(meta).catch(() => {});
-  return next;
+  const done = await changeLocalMetadata('rename', { id, title: next }).catch(() => ({ changed: false }));
+  return done.changed ? next : null;
 }
 
 /** Where the user's project is, as the app records it. App.tsx keeps this key
@@ -321,8 +344,8 @@ export function useCreativeGallery(kind: MediumKind) {
       // an item saved in the IDE is readable in the extension's Library too.
       item = { ...item, url: saved.assetUrl, localPath: saved.localPath, absolutePath: saved.absolutePath, path: saved.path, bytes: saved.bytes };
     }
-    const meta = await readLocalMetadata();
-    await writeLocalMetadata([item, ...meta.filter((m) => m.id !== item.id)]).catch(() => {});
+    await changeLocalMetadata('put', { item: item as unknown as Record<string, unknown> })
+      .catch((err) => console.warn('[creative-gallery] save failed:', err));
 
     setItems((prev) => [item, ...prev.filter((p) => p.id !== item.id)]);
     return item;
@@ -334,8 +357,8 @@ export function useCreativeGallery(kind: MediumKind) {
     if (item.localPath) {
       await deleteFromDisk(item.localPath);
     }
-    const meta = await readLocalMetadata();
-    await writeLocalMetadata(meta.filter((m) => m.id !== item.id)).catch(() => {});
+    await changeLocalMetadata('remove', { ids: [item.id] })
+      .catch((err) => console.warn('[creative-gallery] remove failed:', err));
   }, []);
 
   return { items, loading, reload, saveGenerated, deleteItem };
