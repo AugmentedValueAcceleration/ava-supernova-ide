@@ -514,7 +514,24 @@ export class SidecarManager {
   /** His button on the brief card — the only way a brief becomes agreed. */
   async agreeModelBrief(slug: string): Promise<void> { await this.send({ cmd: 'agree_model_brief', slug }); }
   async saveModelBrief(slug: string, fields: Record<string, string>): Promise<void> { await this.send({ cmd: 'save_model_brief', slug, fields }); }
-  async openModelInBlender(slug: string, tool: 'blender' | 'upload' = 'blender'): Promise<void> { await this.send({ cmd: 'open_model_in_blender', slug, tool }); }
+  async openModelInBlender(slug: string, tool: 'blender' | 'upload' = 'blender', anyway = false): Promise<void> {
+    this.askAboutOlderBlender();
+    await this.send({ cmd: 'open_model_in_blender', slug, tool, ...(anyway ? { anyway } : {}) });
+  }
+  private asksAboutOlderBlender = false;
+  /** The model was saved in a newer Blender than any here: opening it anyway is their decision. */
+  private askAboutOlderBlender(): void {
+    if (this.asksAboutOlderBlender) return;
+    this.asksAboutOlderBlender = true;
+    this.onAny((e) => {
+      if (e.event !== 'model_needs_newer_blender') return;
+      const { slug, tool, message } = e as unknown as { slug: string; tool?: 'blender' | 'upload'; message: string };
+      void import('@tauri-apps/plugin-dialog')
+        .then(({ ask }) => ask(message, { title: 'Open in Blender', kind: 'warning', okLabel: 'Open anyway', cancelLabel: 'Cancel' }))
+        .then((yes) => { if (yes) void this.openModelInBlender(slug, tool, true); })
+        .catch(() => {});
+    });
+  }
   async deleteModel(slug: string, tool: 'blender' | 'gimp' | 'upload' = 'blender'): Promise<void> { await this.send({ cmd: 'delete_model', slug, tool }); }
   /** Check library items against their hard rules; answers with a 'health_safety_result' event. */
   async healthSafetyCheck(recipes: string[], exercises: string[]): Promise<void> { await this.send({ cmd: 'health_safety_check', recipes, exercises }); }

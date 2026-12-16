@@ -270,6 +270,12 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
                   {tt('dash.studio.live.setup_button', 'Set up')}
                 </button>
               )}
+              {live.state === 'ready' && live.addonBehind && !live.busy && (
+                <button onClick={() => window.dispatchEvent(new CustomEvent('ava-design-say', { detail: { text: tt('dash.studio.live.update_ask', 'Please update the MCP add-on in my Blender.') } }))} disabled={busy}
+                  style={{ ...btn(true), marginLeft: 4, padding: '2px 8px', fontSize: 11 }}>
+                  {tt('dash.studio.live.update_button', 'Update')}
+                </button>
+              )}
             </p>
           )}
         </div>

@@ -1716,12 +1716,17 @@ function modelFolder(slug, tool) {
   return folder.toLowerCase().startsWith((root + sep).toLowerCase()) ? folder : null;
 }
 
-async function openModelInBlender(slug, tool) {
+async function openModelInBlender(slug, tool, anyway) {
   const folder = modelFolder(slug, tool === 'upload' ? 'upload' : 'blender');
   const blend = folder && join(folder, `${slug}.blend`);
   if (!blend || !existsSync(blend)) throw new Error('Could not find that model’s Blender file.');
-  const blender = await core.findBlender();
-  if (!blender) throw new Error(`Blender isn’t installed, or Ava can’t find it. It’s free from ${core.BLENDER_DOWNLOAD_URL}`);
+  // A newer Blender takes over when the file needs it; if there is none, the window asks them.
+  const { install: blender, tooNew } = await core.blenderFor(blend);
+  if (!blender) throw new Error(core.blenderMissingMessage());
+  if (tooNew && !anyway) {
+    emit({ event: 'model_needs_newer_blender', slug, tool, message: core.olderBlenderWarning(tooNew, blender.version) });
+    return;
+  }
   // The person's own Blender, with its window, detached — closing the IDE
   // never closes their work. Their saves are what Ava's next step builds on.
   const child = spawn(blender.path, [blend], { cwd: folder, detached: true, stdio: 'ignore' });
@@ -1836,7 +1841,7 @@ async function emitGimpStatus(error) {
 // Blender Live: one setting for the room, shared with the extension (config.json).
 async function emitBlenderLiveStatus(busy = false) {
   const s = core.BlenderLive.current().lastStatus;
-  emit({ event: 'blender_live_status', wanted: await core.blenderLiveWanted(), state: s.state, message: s.message, blenderVersion: s.blenderVersion ?? null, ...(busy ? { busy: true } : {}) });
+  emit({ event: 'blender_live_status', wanted: await core.blenderLiveWanted(), state: s.state, message: s.message, blenderVersion: s.blenderVersion ?? null, addonBehind: s.addonBehind ?? null, ...(busy ? { busy: true } : {}) });
 }
 // ── His own MCP servers (plan 2026-11-17-mcp-servers) ──────────────────────
 // Their keys are in the OS keychain the extension shares (entry mcp.secrets).
@@ -5100,7 +5105,7 @@ rl.on('line', async (line) => {
       core.saveModelBriefEdits(String(data.slug || ''), data.fields || {}).finally(emitModels);
       break;
     case 'open_model_in_blender':
-      openModelInBlender(String(data.slug || ''), data.tool).catch((err) =>
+      openModelInBlender(String(data.slug || ''), data.tool, data.anyway === true).catch((err) =>
         emit({ event: 'model_action_result', ok: false, error: err?.message || 'Could not open Blender' }));
       break;
     case 'delete_model':
