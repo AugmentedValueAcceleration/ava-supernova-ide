@@ -9709,6 +9709,7 @@ function modelLibraryFile(it: Record<string, unknown>): LibraryFile {
       sizeM: Array.isArray(it.sizeM) ? (it.sizeM as number[]) : undefined,
       blenderVersion: str('blenderVersion'),
       updatedAt: str('updatedAt'),
+      clips: Array.isArray(it.clips) ? (it.clips as { name: string; seconds: number }[]) : undefined,
     },
   };
 }
@@ -9754,6 +9755,8 @@ interface LibraryFile {
     sizeM?: number[];
     blenderVersion?: string;
     updatedAt?: string;
+    /** Its animations, read from the .glb (core's library-clips). */
+    clips?: { name: string; seconds: number }[];
   };
 }
 
@@ -9763,8 +9766,22 @@ const LIBRARY_GROUPS: { id: 'Open Canvas' | 'Brand & Web' | '2D' | '3D'; labelKe
   { id: 'Open Canvas', labelKey: 'dash.studio.group.open_canvas', buckets: ['image', 'video', 'voice', 'music'] },
   { id: 'Brand & Web', labelKey: 'dash.studio.group.brand_web', buckets: ['icon', 'logo'] },
   { id: '2D', labelKey: 'dash.studio.group.2d', buckets: ['gimp'] },
-  { id: '3D', labelKey: 'dash.studio.group.3d', buckets: ['model'] },
+  { id: '3D', labelKey: 'dash.studio.group.3d', buckets: ['model', 'animation'] },
 ];
+
+/** The animations a card holds. A model keeps its own on its one card, so it is
+ *  both a model and, in the Animations category, something that moves. */
+const clipsOf = (f: LibraryFile) => f.model?.clips ?? [];
+
+/** Says a card moves, and how many animations it holds. */
+function ClipBadge({ n, style }: { n: number; style?: React.CSSProperties }) {
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 9, fontWeight: 600, padding: '2px 8px', borderRadius: 6, background: 'rgba(0,0,0,0.6)', color: '#fff', flexShrink: 0, ...style }}>
+      <svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M8 5v14l11-7z" /></svg>
+      {n === 1 ? tt('library.animation_one', '1 animation') : tt('library.animation_many', '{n} animations').replace('{n}', String(n))}
+    </span>
+  );
+}
 
 /** The bucket a file sorts into: its fine-grained designType (icon / logo) if
  *  tagged, else the coarse media kind. Mirrors the extension's effectiveType. */
@@ -11168,7 +11185,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
   // Filter axis is the real media kind, not the coalesced LibraryFileType,
   // so the user can isolate just music / video / voice within the Assets
   // tab — previously they all collapsed under Images.
-  const [filter, setFilter] = useState<'icon' | 'logo' | 'model' | 'gimp' | LibraryMediaKind | 'all'>('all');
+  const [filter, setFilter] = useState<'icon' | 'logo' | 'model' | 'animation' | 'gimp' | LibraryMediaKind | 'all'>('all');
   const [group, setGroup] = useState<'all' | 'folders' | (typeof LIBRARY_GROUPS)[number]['id']>('all');
   // Library folders: names that point at work. Shared with the extension through core.
   const { folders, missing: missingInFolders, gimpFinals, plans: folderPlans, error: folderError, clearError: clearFolderError, uploadNote, clearUploadNote } = useLibraryFolders();
@@ -11336,7 +11353,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
     const buckets = LIBRARY_GROUPS.find((g) => g.id === group)?.buckets ?? [];
     return kindFiles.filter((f) => buckets.includes(libraryBucket(f)));
   }, [kind, group, kindFiles]);
-  const filtered = filter === 'all' ? groupFiles : groupFiles.filter((f) => libraryBucket(f) === filter);
+  const filtered = filter === 'all' ? groupFiles : filter === 'animation' ? groupFiles.filter((f) => clipsOf(f).length > 0) : groupFiles.filter((f) => libraryBucket(f) === filter);
 
   // Documents group into one card each; assets stay one card per file, since
   // an image and a video of the same name are not two views of one thing.
@@ -11359,6 +11376,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
     return {
       all: groupFiles.length,
       model:        byBucket('model'),
+      animation:    kindFiles.filter((f) => clipsOf(f).length > 0).length,
       gimp:         byBucket('gimp'),
       icon:         byBucket('icon'),
       logo:         byBucket('logo'),
@@ -11391,7 +11409,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
     return !out || out === key ? fallback : out;
   };
   const filterOptions = useMemo(() => {
-    const base: { id: 'icon' | 'logo' | 'model' | 'gimp' | LibraryMediaKind | 'all'; label: string; count: number }[] = [
+    const base: { id: 'icon' | 'logo' | 'model' | 'animation' | 'gimp' | LibraryMediaKind | 'all'; label: string; count: number }[] = [
       { id: 'all', label: localised('dash.library.all', 'All'), count: typeCounts.all },
     ];
     if (kind === 'assets') {
@@ -11404,6 +11422,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
         { id: 'video',        label: localised('dash.library.video',  'Video'),        count: typeCounts.video },
         { id: 'voice',        label: localised('dash.library.voice',  'Voiceover'),    count: typeCounts.voice },
         { id: 'model',        label: localised('dash.library.models', '3D Models'),    count: typeCounts.model },
+        { id: 'animation',    label: localised('library.animations',  'Animations'),   count: typeCounts.animation },
         { id: 'gimp',         label: localised('dash.library.gimp',   'GIMP'),         count: typeCounts.gimp },
         { id: 'presentation', label: localised('dash.library.slides', 'Slides'),       count: typeCounts.presentation },
       );
@@ -11474,6 +11493,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
             padding: '2px 8px', borderRadius: 6, background: 'rgba(0,0,0,0.6)',
             color: colors.text, textTransform: 'uppercase', letterSpacing: 0.5,
           }}>{libraryBadgeLabel(file.name, kind)}</span>
+          {clipsOf(file).length > 0 && <ClipBadge n={clipsOf(file).length} style={{ position: 'absolute', top: 8, left: 8 }} />}
         </div>
         {/* File info */}
         <div style={{ padding: '10px 12px' }}>
@@ -11523,6 +11543,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
             </div>
           )}
         </div>
+        {clipsOf(file).length > 0 && <ClipBadge n={clipsOf(file).length} />}
         {/* Type badge */}
         <span style={{
           fontSize: 10, fontWeight: 500, padding: '3px 8px', borderRadius: 6,
@@ -11781,7 +11802,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
           </div>
         ) : filtered.length === 0 ? (
           <div style={{ ...card, textAlign: 'center', padding: 60 }}>
-            <div style={{ marginBottom: 12, color: 'var(--accent)', display: 'flex', justifyContent: 'center' }}>{filter === 'all' ? <PhFolder size={48} weight="duotone" /> : <MediaKindIcon kind={filter === 'icon' || filter === 'logo' || filter === 'model' || filter === 'gimp' ? 'image' : filter} size={48} weight="duotone" />}</div>
+            <div style={{ marginBottom: 12, color: 'var(--accent)', display: 'flex', justifyContent: 'center' }}>{filter === 'all' ? <PhFolder size={48} weight="duotone" /> : <MediaKindIcon kind={filter === 'animation' ? 'video' : filter === 'icon' || filter === 'logo' || filter === 'model' || filter === 'gimp' ? 'image' : filter} size={48} weight="duotone" />}</div>
             <div style={{ fontSize: 14, color: '#cdd6f4', fontWeight: 500, marginBottom: 6 }}>
               {projectFolder ? t('dash.library.no_files') : t('dash.library.no_project')}
             </div>
@@ -12288,6 +12309,7 @@ function LibraryPreviewModal({
             <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 16, rowGap: 4, fontSize: 11 }}>
               {model.sizeM?.length === 3 && (<><span style={{ color: '#6c7086' }}>{tt('library.model.size', 'Size')}</span><span style={{ color: '#a6adc8' }}>{model.sizeM.map((n) => +n.toFixed(2)).join(' × ')} m</span></>)}
               {typeof model.triangles === 'number' && (<><span style={{ color: '#6c7086' }}>{tt('library.model.triangles', 'Triangles')}</span><span style={{ color: '#a6adc8' }}>{model.triangles.toLocaleString()}</span></>)}
+              {!!model.clips?.length && (<><span style={{ color: '#6c7086' }}>{tt('library.animations', 'Animations')}</span><span style={{ color: '#a6adc8' }}>{model.clips.map((c) => `${c.name} (${+c.seconds.toFixed(1)} s)`).join(', ')}</span></>)}
               {typeof model.imageCount === 'number' && (<><span style={{ color: '#6c7086' }}>{tt('library.gimp.images', 'Images')}</span><span style={{ color: '#a6adc8' }}>{model.imageCount}</span></>)}
               {model.blenderVersion && (<><span style={{ color: '#6c7086' }}>{tt('library.model.made_in', 'Made in')}</span><span style={{ color: '#a6adc8' }}>Blender {model.blenderVersion}</span></>)}
               {!!model.files?.length && (<><span style={{ color: '#6c7086' }}>{tt('library.model.files', 'Files')}</span><span style={{ color: '#a6adc8' }}>{model.files.join(', ')}</span></>)}

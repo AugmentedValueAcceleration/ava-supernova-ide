@@ -1544,6 +1544,9 @@ function modelNotReplaced(slug, err) {
 }
 
 async function emitModels() {
+  // Each model's animations, for the Library. A change to the list reaches the
+  // window by the watch on it (watchModels).
+  await core.refreshLibraryClips().catch(() => {});
   try {
     const [models, items] = await Promise.all([core.listModels(), readCreativeIndex()]);
     emit({
