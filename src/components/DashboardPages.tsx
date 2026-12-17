@@ -9748,6 +9748,7 @@ function animLibraryFile(it: Record<string, unknown>): LibraryFile {
       loop: it.loop === true,
       skeleton: str('skeleton'),
       travelM: typeof it.travelM === 'number' ? it.travelM : 0,
+      cameFrom: str('cameFrom'),
       fbxPath: inRoot(str('fbx')),
       glbPath: inRoot(str('glb')),
       of: str('of'),
@@ -9813,6 +9814,8 @@ interface LibraryFile {
     skeleton?: string;
     /** How far it carries the character forward on its root (root motion); 0 = on the spot. */
     travelM: number;
+    /** A clip made elsewhere (Kimodo, motion capture): the file it was brought in from. */
+    cameFrom?: string;
     fbxPath?: string;
     glbPath?: string;
     of?: string;
@@ -12399,6 +12402,7 @@ function LibraryPreviewModal({
               <span style={{ color: '#a6adc8' }}>{anim.travelM > 0.005
                 ? tt('library.anim.root_motion', '{m} m forward (root motion)').replace('{m}', String(+anim.travelM.toFixed(2)))
                 : tt('library.anim.on_the_spot', 'On the spot')}</span>
+              {anim.cameFrom && (<><span style={{ color: '#6c7086' }}>{tt('library.anim.came_from', 'Brought in from')}</span><span style={{ color: '#a6adc8' }}>{anim.cameFrom}</span></>)}
               {anim.fbxPath && (<><span style={{ color: '#6c7086' }}>{tt('library.anim.file', 'Engine file')}</span><span style={{ color: '#a6adc8' }}>{anim.fbxPath.split('/').pop()}</span></>)}
             </div>
           )}
