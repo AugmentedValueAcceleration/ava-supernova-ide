@@ -27,9 +27,9 @@ function Viewer({ src, poster, alt, fill = false }: { src: string; poster?: stri
   const [clips, setClips] = useState<string[]>([]);
   const [clip, setClip] = useState('');
   const [playing, setPlaying] = useState(false);
-  const [looping, setLooping] = useState(true);
-  // Nothing moves until they press play: a short clip looping by itself is hard to look at.
-  const want = useRef({ clip: '', playing: false, looping: true });
+  const [looping, setLooping] = useState(false);
+  // Nothing moves until they press play, and then it plays once: a short clip going round and round is hard to look at.
+  const want = useRef({ clip: '', playing: false, looping: false });
   const player = useRef<Player | null>(null);
   const barRef = useRef<HTMLInputElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
