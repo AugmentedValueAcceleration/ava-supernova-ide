@@ -9726,6 +9726,7 @@ function animLibraryFile(it: Record<string, unknown>): LibraryFile {
   const norm = abs.replace(/\\/g, '/');
   const root = rel && norm.endsWith(rel) ? norm.slice(0, norm.length - rel.length).replace(/\/$/, '') : '';
   const inRoot = (r?: string) => (r && root ? `${root}/${r}` : undefined);
+  // Cards made before 17 Dec had a moving picture; the card is a still now, so those show the model's picture.
   const hasMovie = it.hasMovie === true;
   return {
     id: str('id'),
@@ -9734,9 +9735,9 @@ function animLibraryFile(it: Record<string, unknown>): LibraryFile {
     path: `${abs}#${str('clip') ?? ''}`,
     folder: 'Creative Studio',
     type: 'image',
-    mediaKind: hasMovie ? 'video' : 'image',
+    mediaKind: 'image',
     designType: 'animation',
-    localPath: abs || undefined,
+    localPath: (hasMovie ? inRoot(str('poster') ?? str('glb')?.replace(/[^/]+$/, 'preview.png')) : abs) || undefined,
     size: typeof it.bytes === 'number' ? it.bytes : 0,
     modified: str('updatedAt') || str('createdAt') || '',
     prompt: str('prompt') || '',
@@ -9752,7 +9753,6 @@ function animLibraryFile(it: Record<string, unknown>): LibraryFile {
       of: str('of'),
       ofTitle: str('ofTitle'),
       hasMovie,
-      posterPath: inRoot(str('poster')),
       updatedAt: str('updatedAt'),
     },
   };
@@ -9818,8 +9818,6 @@ interface LibraryFile {
     of?: string;
     ofTitle?: string;
     hasMovie: boolean;
-    /** The model's own picture, under the moving one on the card. */
-    posterPath?: string;
     updatedAt?: string;
   };
 }
@@ -9912,12 +9910,10 @@ function LocalThumb({ file, style, fallback }: { file: LibraryFile; style: React
 }
 
 /** Grid video poster — the first frame off disk, or the fallback icon. */
-function LocalVideoThumb({ file, style, fallback, play = false }: { file: LibraryFile; style: React.CSSProperties; fallback: React.ReactNode; play?: boolean }) {
+function LocalVideoThumb({ file, style, fallback }: { file: LibraryFile; style: React.CSSProperties; fallback: React.ReactNode }) {
   const src = useAssetSrc(file);
   if (!src) return <>{fallback}</>;
-  return play
-    ? <video src={src} poster={file.anim?.posterPath ? `${convertFileSrc(file.anim.posterPath)}?v=${encodeURIComponent(file.anim.updatedAt ?? '')}` : undefined} muted autoPlay loop playsInline style={{ pointerEvents: 'none', ...style }} />
-    : <video src={src} muted preload="metadata" style={style} />;
+  return <video src={src} muted preload="metadata" style={style} />;
 }
 
 /** The detail-modal preview: real image / video player / audio waveform for
@@ -11556,14 +11552,13 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
               // a photo — a frame filling its card is the gallery look
               // — but it crops a square icon on a wide card to the
               // middle of the glyph: a bell became an orange curve.
-              const whole = file.designType === 'icon' || file.designType === 'logo';
+              const whole = file.designType === 'icon' || file.designType === 'logo' || file.designType === 'animation';
               return <LocalThumb file={file} style={whole
                 ? { width: '100%', height: '100%', objectFit: 'contain', padding: 12, boxSizing: 'border-box' }
                 : { width: '100%', height: '100%', objectFit: 'cover' }} fallback={iconFallback} />;
             }
             if (kind === 'video') {
-              // An animation shows itself moving, quietly, over and over.
-              return <LocalVideoThumb file={file} play={!!file.anim} style={{ width: '100%', height: '100%', objectFit: file.anim ? 'contain' : 'cover', background: file.anim ? '#1b1d24' : undefined }} fallback={iconFallback} />;
+              return <LocalVideoThumb file={file} style={{ width: '100%', height: '100%', objectFit: 'cover' }} fallback={iconFallback} />;
             }
             return iconFallback;
           })()}
