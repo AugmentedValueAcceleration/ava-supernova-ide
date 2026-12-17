@@ -11421,7 +11421,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
         { id: 'image',        label: localised('dash.library.images', 'Images'),       count: typeCounts.image },
         { id: 'video',        label: localised('dash.library.video',  'Video'),        count: typeCounts.video },
         { id: 'voice',        label: localised('dash.library.voice',  'Voiceover'),    count: typeCounts.voice },
-        { id: 'model',        label: localised('dash.library.models', '3D Models'),    count: typeCounts.model },
+        { id: 'model',        label: 'Blender', count: typeCounts.model },
         { id: 'animation',    label: localised('library.animations',  'Animations'),   count: typeCounts.animation },
         { id: 'gimp',         label: localised('dash.library.gimp',   'GIMP'),         count: typeCounts.gimp },
         { id: 'presentation', label: localised('dash.library.slides', 'Slides'),       count: typeCounts.presentation },

@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { tt } from '../lib/i18n';
+import { Select } from './Select';
 
 // ─── 3D model viewer — the IDE's mirror of the extension's ModelViewer ────
 //
@@ -204,15 +205,14 @@ function Viewer({ src, poster, alt, fill = false }: { src: string; poster?: stri
             </svg>
           </button>
           {clips.length > 1 ? (
-            <select
+            <Select
+              size="sm"
               value={clip}
-              onChange={(e) => player.current?.pick(e.target.value)}
+              onChange={(name) => player.current?.pick(name)}
+              options={[...new Set(clips)].map((c) => ({ value: c, label: c }))}
               title={tt('library.model.clip', 'Animation')}
-              aria-label={tt('library.model.clip', 'Animation')}
-              style={{ maxWidth: 140, borderRadius: 4, border: 'none', background: 'rgba(255,255,255,0.1)', padding: '2px 4px', color: '#fff', fontSize: 11, outline: 'none' }}
-            >
-              {clips.map((c, i) => <option key={`${c}-${i}`} value={c} style={{ color: '#000' }}>{c}</option>)}
-            </select>
+              style={{ minWidth: 0, maxWidth: 140, flexShrink: 0 }}
+            />
           ) : (
             <span style={{ maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={clip}>{clip}</span>
           )}
