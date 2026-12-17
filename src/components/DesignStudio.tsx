@@ -1,3 +1,4 @@
+import { setStudioTalk, studioTalkOn } from '../lib/studio-talk';
 import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode, type CSSProperties } from 'react';
 import { PenNib, Paperclip as PhPaperclip } from '@phosphor-icons/react';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
@@ -2036,6 +2037,8 @@ function DesignArchitectDock({ showMessages, onComposerFocus, designRoom = 'icon
   const messagesRef = useRef<DockMessage[]>(messages);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   const [input, setInput] = useState('');
+  const [talk, setTalk] = useState<boolean>(studioTalkOn);
+  useEffect(() => { setStudioTalk(talk); }, [talk]);
   const [streaming, setStreaming] = useState(false);
   useEffect(() => { onBusyChange?.(streaming); }, [streaming, onBusyChange]);
   const [attachments, setAttachments] = useState<DockAttachment[]>([]);
@@ -2128,10 +2131,10 @@ function DesignArchitectDock({ showMessages, onComposerFocus, designRoom = 'icon
       .filter((m) => (m.role === 'user' || m.role === 'ava') && m.text.trim())
       .map((m) => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text }));
     logDiag(`design send → sendMessage(surface=design, room=${designRoom}, ready=${sc.isReady}, history=${history.length}) "${text.slice(0, 40)}"`);
-    sc.sendMessage(text || '(see attachment)', atts, history.length ? history : undefined, 'design', undefined, designRoom, designPanel)
+    sc.sendMessage(text || '(see attachment)', atts, history.length ? history : undefined, 'design', undefined, designRoom, designPanel, talk)
       .then(() => logDiag('design send → sendMessage resolved (written to sidecar)'))
       .catch((e) => { logDiag(`design send FAILED: ${e?.message || e}`, 'error'); setStreaming(false); });
-  }, [attachments, designRoom, designPanel]);
+  }, [attachments, designRoom, designPanel, talk]);
 
   // The 3D room's "Agree the brief" says so in the conversation, as him, so
   // Ava carries on instead of waiting to be told — a real turn, visible.
@@ -2331,13 +2334,30 @@ function DesignArchitectDock({ showMessages, onComposerFocus, designRoom = 'icon
             onKeyDown={onKeyDown}
             onFocus={onComposerFocus}
             rows={1}
-            placeholder={t('dash.studio.dock.ask')}
+            placeholder={talk ? tt('dash.studio.talk.placeholder', "Let's talk it through — I can update the plan, but I won't make anything") : t('dash.studio.dock.ask')}
             style={{ flex: 1, resize: 'none', minHeight: 38, maxHeight: 160, borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent) 25%, transparent)', background: 'rgba(26,16,40,0.5)', color: '#cdd6f4', padding: '9px 12px', fontSize: 13, outline: 'none', fontFamily: 'inherit' }}
           />
           <button type="button" onClick={handleAttach} title={t('dash.chat.attach_file')} aria-label={t('dash.chat.attach_file')}
             style={{ flexShrink: 0, alignSelf: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent) 25%, transparent)', background: 'color-mix(in srgb, var(--accent) 5%, transparent)', color: '#a6adc8', cursor: 'pointer' }}>
             <PhPaperclip size={17} weight="duotone" />
           </button>
+          {/* Talk | Build — the studio's own switch, as in the extension. */}
+          <div role="radiogroup" aria-label={tt('dash.chat.talk_switch_aria', 'Talk or build')}
+            style={{ display: 'flex', alignItems: 'center', alignSelf: 'center', height: 36, padding: 2, borderRadius: 8, flexShrink: 0, boxSizing: 'border-box', border: '1px solid color-mix(in srgb, var(--accent) 20%, transparent)', background: 'color-mix(in srgb, var(--accent) 5%, transparent)' }}>
+            {([
+              { on: true, label: tt('dash.chat.talk', 'Talk'), hint: tt('dash.studio.talk.hint', 'Talk it through — Ava looks, researches and updates the plan, but makes and changes nothing') },
+              { on: false, label: tt('dash.chat.build', 'Build'), hint: tt('dash.studio.build.hint', 'Build — Ava is free to make and change things') },
+            ] as const).map((opt) => {
+              const selected = talk === opt.on;
+              return (
+                <button key={opt.label} type="button" role="radio" aria-checked={selected} onClick={() => setTalk(opt.on)} title={opt.hint}
+                  style={{ height: '100%', padding: '0 10px', borderRadius: 6, border: 'none', fontSize: 11, fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s',
+                    background: selected ? 'linear-gradient(135deg, var(--accent), #7c3aed)' : 'transparent', color: selected ? '#fff' : '#6c7086' }}>
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
           <button type="button" disabled={streaming || (!input.trim() && attachments.length === 0)} onClick={() => send(input)}
             style={{ flexShrink: 0, alignSelf: 'center', padding: '8px 16px', borderRadius: 8, border: 'none', background: streaming || (!input.trim() && attachments.length === 0) ? 'color-mix(in srgb, var(--accent) 25%, transparent)' : 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 600, cursor: streaming || (!input.trim() && attachments.length === 0) ? 'default' : 'pointer' }}>
             {streaming ? '…' : '↑'}

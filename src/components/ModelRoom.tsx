@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
+import { studioTalkOn } from '../lib/studio-talk';
 import { tt } from '../lib/i18n';
 import { useBlenderLive, setBlenderLive, blenderRoomName, blenderLiveLine } from '../lib/blender-live';
 import { LazyModelViewer } from './LazyModelViewer';
@@ -174,7 +175,7 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
       if (e.event === 'model_replaced') {
         const r = e as unknown as { picked?: string; step?: number };
         setUnsaved(null); setOption(null);
-        sayToAva(r.picked ? `I pick "${r.picked}".` : `I've gone back to step ${r.step}. Carry on from there.`);
+        sayToAva(r.picked ? `I pick "${r.picked}".` : `I've gone back to step ${r.step}.${studioTalkOn() ? '' : ' Carry on from there.'}`);
       }
       if (e.event === 'model_unsaved_in_blender') setUnsaved((e as unknown as { slug: string }).slug);
       if (e.event === 'model_action_result') {
@@ -212,7 +213,7 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
   const goBack = (number: number) => {
     if (tool !== 'gimp') { getSidecar().restoreModelStep(active!.slug, number).catch(() => {}); return; }
     getSidecar().restoreImageStep(active!.slug, number).catch(() => {});
-    sayToAva(`I've gone back to step ${number}. Carry on from there.`);
+    sayToAva(`I've gone back to step ${number}.${studioTalkOn() ? '' : ' Carry on from there.'}`);
   };
   const pickOption = (index: number) => { getSidecar().pickModelOption(active!.slug, active!.options!.set!, index).catch(() => {}); };
   // 3D versions: on the stage until one is chosen, then on a strip below the model.
@@ -570,7 +571,7 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
   // the agreement, and it would refuse.
   useEffect(() => {
     if (brief?.status === 'agreed' && pendingAgree.delete(model.slug)) {
-      sayToAva(`I've agreed the brief for "${model.name}" — go ahead and start.`);
+      sayToAva(`I've agreed the brief for "${model.name}"${studioTalkOn() ? '.' : ' — go ahead and start.'}`);
     }
   }, [brief?.status, model.slug, model.name]);
 
