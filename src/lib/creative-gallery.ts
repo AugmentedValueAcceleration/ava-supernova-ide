@@ -233,8 +233,14 @@ export async function copyCreativeToProject(
   const item = meta.find((m) => m.id === id);
   if (!item) return null;
 
+  // An animation's card: its engine file, under the name Unreal knows it by
+  // (A_<Model>_<Clip>.fbx), never the moving picture the card shows. `fbx` is
+  // relative to the creative folder (core's syncAnimationCards).
+  const raw = item as unknown as { kind: string; fbx?: string };
+  const isAnim = raw.kind === 'animation';
+  if (isAnim && (!raw.fbx || raw.fbx.split('/').includes('..'))) throw new Error('This animation has no engine file yet.');
   // localPath is the absolute on-disk path stamped at save time.
-  const source = item.localPath;
+  const source = isAnim ? await join(await homeDir(), await creativeDir(), raw.fbx!) : item.localPath;
   if (!source) return null;
 
   // stat(), not exists(): fs:allow-stat is in the capability scope but
@@ -267,8 +273,10 @@ export async function copyCreativeToProject(
 
   // Name it after the user's title where we can — that's the name they gave it
   // — keeping the original extension, and never clobbering an existing file.
-  const ext = item.ext ?? TYPE_TO_EXT[item.kind];
-  const base = (item.title || 'asset')
+  // An animation keeps its file's own name.
+  const fbxName = isAnim ? raw.fbx!.split('/').pop()! : '';
+  const ext = isAnim ? 'fbx' : item.ext ?? TYPE_TO_EXT[item.kind];
+  const base = isAnim ? fbxName.replace(/\.fbx$/i, '') : (item.title || 'asset')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')

@@ -9710,6 +9710,49 @@ function modelLibraryFile(it: Record<string, unknown>): LibraryFile {
       blenderVersion: str('blenderVersion'),
       updatedAt: str('updatedAt'),
       clips: Array.isArray(it.clips) ? (it.clips as { name: string; seconds: number }[]) : undefined,
+      clipCards: Array.isArray(it.clipCards) ? (it.clipCards as string[]) : undefined,
+    },
+  };
+}
+
+/** An animation that stands on its own (written by core's syncAnimationCards):
+ *  one clip of a character's model. Its card plays its moving picture; the
+ *  drawer turns the model itself on that clip. */
+function animLibraryFile(it: Record<string, unknown>): LibraryFile {
+  const str = (k: string) => (typeof it[k] === 'string' ? (it[k] as string) : undefined);
+  const abs = str('absolutePath') ?? '';
+  const rel = str('path') ?? '';
+  // The creative folder is where `path` (relative to it) starts in the absolute one.
+  const norm = abs.replace(/\\/g, '/');
+  const root = rel && norm.endsWith(rel) ? norm.slice(0, norm.length - rel.length).replace(/\/$/, '') : '';
+  const inRoot = (r?: string) => (r && root ? `${root}/${r}` : undefined);
+  const hasMovie = it.hasMovie === true;
+  return {
+    id: str('id'),
+    name: str('title') || str('clip') || 'Animation',
+    // Its own, even while it shows its model's picture (selection goes by path).
+    path: `${abs}#${str('clip') ?? ''}`,
+    folder: 'Creative Studio',
+    type: 'image',
+    mediaKind: hasMovie ? 'video' : 'image',
+    designType: 'animation',
+    localPath: abs || undefined,
+    size: typeof it.bytes === 'number' ? it.bytes : 0,
+    modified: str('updatedAt') || str('createdAt') || '',
+    prompt: str('prompt') || '',
+    source: 'local',
+    anim: {
+      clip: str('clip') ?? '',
+      seconds: typeof it.seconds === 'number' ? it.seconds : undefined,
+      loop: it.loop === true,
+      skeleton: str('skeleton'),
+      travelM: typeof it.travelM === 'number' ? it.travelM : 0,
+      fbxPath: inRoot(str('fbx')),
+      glbPath: inRoot(str('glb')),
+      of: str('of'),
+      ofTitle: str('ofTitle'),
+      hasMovie,
+      updatedAt: str('updatedAt'),
     },
   };
 }
@@ -9757,6 +9800,24 @@ interface LibraryFile {
     updatedAt?: string;
     /** Its animations, read from the .glb (core's library-clips). */
     clips?: { name: string; seconds: number }[];
+    /** Those of its clips that have a card of their own. */
+    clipCards?: string[];
+  };
+  /** An animation that stands on its own: one clip of a model (see animLibraryFile). */
+  anim?: {
+    clip: string;
+    seconds?: number;
+    loop: boolean;
+    /** The skeleton it is made for, e.g. "Unreal 5 (Manny / Quinn)". */
+    skeleton?: string;
+    /** How far it carries the character forward on its root (root motion); 0 = on the spot. */
+    travelM: number;
+    fbxPath?: string;
+    glbPath?: string;
+    of?: string;
+    ofTitle?: string;
+    hasMovie: boolean;
+    updatedAt?: string;
   };
 }
 
@@ -9771,7 +9832,20 @@ const LIBRARY_GROUPS: { id: 'Open Canvas' | 'Brand & Web' | '2D' | '3D'; labelKe
 
 /** The animations a card holds. A model keeps its own on its one card, so it is
  *  both a model and, in the Animations category, something that moves. */
-const clipsOf = (f: LibraryFile) => f.model?.clips ?? [];
+const clipsOf = (f: LibraryFile) => {
+  // An animation's own card is not counted again on its model's.
+  const own = new Set(f.model?.clipCards ?? []);
+  return (f.model?.clips ?? []).filter((c) => !own.has(c.name));
+};
+
+/** An animation's card: "1.07 s · loops". */
+function animLine(a: NonNullable<LibraryFile['anim']>): string {
+  const secs = typeof a.seconds === 'number' ? `${+a.seconds.toFixed(2)} s` : '';
+  return [secs, a.loop ? tt('library.anim.loops', 'loops') : tt('library.anim.once', 'plays once')].filter(Boolean).join(' · ');
+}
+
+/** In the Animations category: an animation's own card, or a model that holds some. */
+const isAnimationCard = (f: LibraryFile) => !!f.anim || clipsOf(f).length > 0;
 
 /** Says a card moves, and how many animations it holds. */
 function ClipBadge({ n, style }: { n: number; style?: React.CSSProperties }) {
@@ -9785,7 +9859,8 @@ function ClipBadge({ n, style }: { n: number; style?: React.CSSProperties }) {
 
 /** The bucket a file sorts into: its fine-grained designType (icon / logo) if
  *  tagged, else the coarse media kind. Mirrors the extension's effectiveType. */
-function libraryBucket(f: LibraryFile): 'icon' | 'logo' | 'model' | 'gimp' | LibraryMediaKind {
+function libraryBucket(f: LibraryFile): 'icon' | 'logo' | 'model' | 'gimp' | 'animation' | LibraryMediaKind {
+  if (f.anim) return 'animation';
   if (f.model) return f.model.tool === 'gimp' ? 'gimp' : 'model';
   if (f.designType === 'icon' || f.designType === 'logo') return f.designType;
   return classifyMediaKind(f);
@@ -9834,10 +9909,12 @@ function LocalThumb({ file, style, fallback }: { file: LibraryFile; style: React
 }
 
 /** Grid video poster — the first frame off disk, or the fallback icon. */
-function LocalVideoThumb({ file, style, fallback }: { file: LibraryFile; style: React.CSSProperties; fallback: React.ReactNode }) {
+function LocalVideoThumb({ file, style, fallback, play = false }: { file: LibraryFile; style: React.CSSProperties; fallback: React.ReactNode; play?: boolean }) {
   const src = useAssetSrc(file);
   if (!src) return <>{fallback}</>;
-  return <video src={src} muted preload="metadata" style={style} />;
+  return play
+    ? <video src={src} muted autoPlay loop playsInline style={{ pointerEvents: 'none', ...style }} />
+    : <video src={src} muted preload="metadata" style={style} />;
 }
 
 /** The detail-modal preview: real image / video player / audio waveform for
@@ -11281,8 +11358,8 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
           setLogoForms(forms);
           const items = collapseLogoGroups(rawItems);
           setCloudFiles(items
-            .filter((it) => it.kind === 'image' || it.kind === 'video' || it.kind === 'voice' || it.kind === 'music' || (it.kind as string) === 'model' || (it.kind as string) === 'gimp')
-            .map((it): LibraryFile => (it.kind as string) === 'model' || (it.kind as string) === 'gimp' ? modelLibraryFile(it as unknown as Record<string, unknown>) : ({
+            .filter((it) => it.kind === 'image' || it.kind === 'video' || it.kind === 'voice' || it.kind === 'music' || (it.kind as string) === 'model' || (it.kind as string) === 'gimp' || (it.kind as string) === 'animation')
+            .map((it): LibraryFile => (it.kind as string) === 'animation' ? animLibraryFile(it as unknown as Record<string, unknown>) : (it.kind as string) === 'model' || (it.kind as string) === 'gimp' ? modelLibraryFile(it as unknown as Record<string, unknown>) : ({
               id: it.id,
               name: it.title || 'Untitled',
               path: it.url || '',
@@ -11353,7 +11430,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
     const buckets = LIBRARY_GROUPS.find((g) => g.id === group)?.buckets ?? [];
     return kindFiles.filter((f) => buckets.includes(libraryBucket(f)));
   }, [kind, group, kindFiles]);
-  const filtered = filter === 'all' ? groupFiles : filter === 'animation' ? groupFiles.filter((f) => clipsOf(f).length > 0) : groupFiles.filter((f) => libraryBucket(f) === filter);
+  const filtered = filter === 'all' ? groupFiles : filter === 'animation' ? groupFiles.filter(isAnimationCard) : groupFiles.filter((f) => libraryBucket(f) === filter);
 
   // Documents group into one card each; assets stay one card per file, since
   // an image and a video of the same name are not two views of one thing.
@@ -11376,7 +11453,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
     return {
       all: groupFiles.length,
       model:        byBucket('model'),
-      animation:    kindFiles.filter((f) => clipsOf(f).length > 0).length,
+      animation:    kindFiles.filter(isAnimationCard).length,
       gimp:         byBucket('gimp'),
       icon:         byBucket('icon'),
       logo:         byBucket('logo'),
@@ -11482,7 +11559,8 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
                 : { width: '100%', height: '100%', objectFit: 'cover' }} fallback={iconFallback} />;
             }
             if (kind === 'video') {
-              return <LocalVideoThumb file={file} style={{ width: '100%', height: '100%', objectFit: 'cover' }} fallback={iconFallback} />;
+              // An animation shows itself moving, quietly, over and over.
+              return <LocalVideoThumb file={file} play={!!file.anim} style={{ width: '100%', height: '100%', objectFit: file.anim ? 'contain' : 'cover', background: file.anim ? '#1b1d24' : undefined }} fallback={iconFallback} />;
             }
             return iconFallback;
           })()}
@@ -11492,7 +11570,7 @@ function LibraryAssetsView({ kind }: { kind: 'assets' | 'documents' }) {
             position: 'absolute', top: 8, right: 8, fontSize: 9, fontWeight: 600,
             padding: '2px 8px', borderRadius: 6, background: 'rgba(0,0,0,0.6)',
             color: colors.text, textTransform: 'uppercase', letterSpacing: 0.5,
-          }}>{libraryBadgeLabel(file.name, kind)}</span>
+          }}>{file.anim ? animLine(file.anim) : libraryBadgeLabel(file.name, kind)}</span>
           {clipsOf(file).length > 0 && <ClipBadge n={clipsOf(file).length} style={{ position: 'absolute', top: 8, left: 8 }} />}
         </div>
         {/* File info */}
@@ -11941,6 +12019,8 @@ function LibraryPreviewModal({
   const isCloud = file.source === 'cloud';
   // A 3D model: one asset that is a whole folder made in Blender.
   const model = file.model;
+  // An animation that stands on its own: one clip of a model, with a card.
+  const anim = file.anim;
   const mediaKind = classifyMediaKind(file);
   const isOfficeDoc = mediaKind === 'document' || mediaKind === 'spreadsheet' || mediaKind === 'presentation';
 
@@ -12268,7 +12348,15 @@ function LibraryPreviewModal({
 
         {/* Preview area — real image / video player / audio waveform, local or
             cloud; for a 3D model, the model itself (Ava's render as the poster). */}
-        {model?.glbPath ? (
+        {anim?.glbPath ? (
+          // The model itself, turnable, on this animation.
+          <LazyModelViewer
+            src={`${convertFileSrc(anim.glbPath)}?v=${encodeURIComponent(anim.updatedAt ?? '')}`}
+            alt={file.name}
+            clip={anim.clip}
+            loop={anim.loop}
+          />
+        ) : model?.glbPath ? (
           <LazyModelViewer
             src={`${convertFileSrc(model.glbPath)}?v=${encodeURIComponent(model.updatedAt ?? '')}`}
             poster={file.localPath ? `${convertFileSrc(file.localPath)}?v=${encodeURIComponent(model.updatedAt ?? '')}` : undefined}
@@ -12303,6 +12391,18 @@ function LibraryPreviewModal({
             <p style={{ marginTop: 12, fontSize: 12, color: '#a6adc8', lineHeight: 1.5, fontStyle: 'italic' }}>
               "{file.prompt}"
             </p>
+          )}
+          {anim && (
+            <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 16, rowGap: 4, fontSize: 11 }}>
+              {anim.ofTitle && (<><span style={{ color: '#6c7086' }}>{tt('library.anim.part_of', 'Part of')}</span><span style={{ color: '#a6adc8' }}>{anim.ofTitle}</span></>)}
+              {anim.skeleton && (<><span style={{ color: '#6c7086' }}>{tt('library.anim.made_for', 'Made for')}</span><span style={{ color: '#a6adc8' }}>{tt('library.anim.skeleton', '{name} skeleton').replace('{name}', anim.skeleton)}</span></>)}
+              <span style={{ color: '#6c7086' }}>{tt('library.anim.length', 'Length')}</span><span style={{ color: '#a6adc8' }}>{animLine(anim)}</span>
+              <span style={{ color: '#6c7086' }}>{tt('library.anim.moves', 'Moves')}</span>
+              <span style={{ color: '#a6adc8' }}>{anim.travelM > 0.005
+                ? tt('library.anim.root_motion', '{m} m forward (root motion)').replace('{m}', String(+anim.travelM.toFixed(2)))
+                : tt('library.anim.on_the_spot', 'On the spot')}</span>
+              {anim.fbxPath && (<><span style={{ color: '#6c7086' }}>{tt('library.anim.file', 'Engine file')}</span><span style={{ color: '#a6adc8' }}>{anim.fbxPath.split('/').pop()}</span></>)}
+            </div>
           )}
           {/* A model's facts: real size (built to scale?), weight, which Blender, files. */}
           {model && (
@@ -12339,7 +12439,14 @@ function LibraryPreviewModal({
             </div>
           )}
 
-          {model ? (
+          {anim ? (
+          <div style={{ marginTop: 20, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {anim.of?.startsWith('model_') && actionBtn(tt('library.model.open_in_blender', 'Open in Blender'), () => { getSidecar().openModelInBlender(anim.of!.slice('model_'.length), 'blender').catch(() => {}); }, { primary: true })}
+            {anim.fbxPath && actionBtn(tt('library.model.open_folder', 'Open folder'), () => { void import('@tauri-apps/plugin-opener').then(({ revealItemInDir }) => revealItemInDir(anim.fbxPath!)).catch(() => {}); })}
+            {file.id && actionBtn(busy === 'useInProject' ? 'Copying…' : 'Use in project', () => void handleUseInProject(), { disabled: !projectFolder })}
+            {file.id && !renaming && actionBtn('Rename', () => { setRenameValue(file.name ?? ''); setRenaming(true); })}
+          </div>
+          ) : model ? (
           <div style={{ marginTop: 20, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {model.tool === 'gimp' && actionBtn(tt('library.gimp.open_in_room', 'Open in GIMP room'), () => {
               try { sessionStorage.setItem('ava-open-work', model.slug); } catch { /* opens on the latest */ }
@@ -12515,8 +12622,9 @@ function LibraryPreviewModal({
                 (or SVG when the source is vector); PNG and JPG are made here
                 from the pixels. See image-export.ts for why a raster image
                 never grows an SVG option. */}
-            {!model && <span style={{ fontSize: 10, letterSpacing: '1.2px', textTransform: 'uppercase', color: 'var(--text-muted)', alignSelf: 'center' }}>Download</span>}
-            {!model && downloadOptions.map((opt, i) => (
+            {/* An animation's file is its model's export (Use in project brings it); its moving picture is only the card's. */}
+            {!model && !anim && <span style={{ fontSize: 10, letterSpacing: '1.2px', textTransform: 'uppercase', color: 'var(--text-muted)', alignSelf: 'center' }}>Download</span>}
+            {!model && !anim && downloadOptions.map((opt, i) => (
               <Fragment key={opt.format}>
                 {actionBtn(
                   downloadingFormat === opt.format ? 'Saving…' : opt.label,
@@ -12526,7 +12634,10 @@ function LibraryPreviewModal({
               </Fragment>
             ))}
             <div style={{ flex: 1 }} />
-            {actionBtn(t('library.delete'), () => setConfirmDelete(true), { danger: true, disabled: isCloud && !file.id })}
+            {anim
+              // Its files are the model's, and the model's next save would bring it back.
+              ? <span style={{ fontSize: 11, color: '#6c7086' }}>{tt('library.anim.delete_note', 'Part of {model}: it goes when the model goes.').replace('{model}', anim.ofTitle || tt('library.anim.its_model', 'its model'))}</span>
+              : actionBtn(t('library.delete'), () => setConfirmDelete(true), { danger: true, disabled: isCloud && !file.id })}
           </>
         )}
       </div>

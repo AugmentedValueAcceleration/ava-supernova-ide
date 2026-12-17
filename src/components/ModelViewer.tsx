@@ -19,7 +19,8 @@ interface Player { pick: (name: string) => void; play: () => void; pause: () => 
 
 const PLAY_BUTTON: CSSProperties = { display: 'flex', width: 24, height: 24, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 4, border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 0 };
 
-function Viewer({ src, poster, alt, fill = false }: { src: string; poster?: string; alt: string; fill?: boolean }) {
+/** `clip` = the animation to start on (an animation's own card), `loop` = whether it starts looping. */
+function Viewer({ src, poster, alt, fill = false, clip: startClip, loop: startLoop = false }: { src: string; poster?: string; alt: string; fill?: boolean; clip?: string; loop?: boolean }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   // The clips in the file. What they picked is kept in `want`, so a new version
@@ -27,9 +28,9 @@ function Viewer({ src, poster, alt, fill = false }: { src: string; poster?: stri
   const [clips, setClips] = useState<string[]>([]);
   const [clip, setClip] = useState('');
   const [playing, setPlaying] = useState(false);
-  const [looping, setLooping] = useState(false);
+  const [looping, setLooping] = useState(startLoop);
   // Nothing moves until they press play, and then it plays once: a short clip going round and round is hard to look at.
-  const want = useRef({ clip: '', playing: false, looping: false });
+  const want = useRef({ clip: startClip ?? '', playing: false, looping: startLoop });
   const player = useRef<Player | null>(null);
   const barRef = useRef<HTMLInputElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
