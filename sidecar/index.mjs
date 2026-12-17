@@ -3398,8 +3398,7 @@ async function handleMessage(data) {
     // folds in without interrupting a mid-write.
     const runner = autoCoordinator || agent;
     if (runner) {
-      // The studio's switch counts mid-build too: from her next step.
-      runner.inject(data.content, data.surface === 'design' && activeLane === 'design' ? data.talk === true : undefined);
+      runner.inject(data.content, talkMidRun(data));
       emit({ event: 'injected' });
     }
     return;
@@ -3408,6 +3407,7 @@ async function handleMessage(data) {
   // Session is alive again — do not reflect mid-flow.
   cancelIdleReflection();
   isRunning = true;
+  (autoCoordinator || agent)?.setTalkSwitch(null); // this turn's own mode says where the switch stands
   const abortController = new AbortController();
   currentAbort = abortController;
 
@@ -3846,6 +3846,8 @@ async function handleMessage(data) {
             emit({ event: 'conductor_event', ...cEvent });
           },
           abortController.signal,
+          // A message sent meanwhile ends the team early, as in the extension.
+          { hasPendingInjection: () => agent?.hasPendingInterjections() ?? false },
         );
       } catch (err) {
         if (err.name !== 'AbortError') {
@@ -4647,11 +4649,22 @@ function handleClear(data) {
   emit({ event: 'cleared' });
 }
 
+/**
+ * The Talk switch on a message sent while she works counts from her next step:
+ * Code's for a main-chat run, the studio's for a studio run. Anything else
+ * says nothing about the switch. Mirrors the extension.
+ */
+function talkMidRun(data) {
+  if (data.surface === 'design') return activeLane === 'design' ? data.talk === true : undefined;
+  const main = !data.surface || data.surface === 'main';
+  return main && activeLane === 'main' && currentMode === 'work' ? data.talk === true : undefined;
+}
+
 function handleInject(data) {
   if (isRunning) {
     const runner = autoCoordinator || agent;
     if (runner) {
-      runner.inject(data.content);
+      runner.inject(data.content, talkMidRun(data));
       emit({ event: 'injected' });
       return;
     }

@@ -4930,7 +4930,7 @@ export function AvaChatPage() {
     setInput('');
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
     try {
-      await getSidecar().inject(trimmed);
+      await getSidecar().inject(trimmed, modeRef.current === 'work' && talkRef.current);
     } catch {
       // The run ended between the keypress and the send. Not worth an error
       // card — the text is already in the transcript, and her next turn reads

@@ -868,8 +868,8 @@ export class SidecarManager {
   /**
    * Inject a message mid-run (user interjection).
    */
-  async inject(content: string): Promise<void> {
-    await this.send({ cmd: 'inject', content });
+  async inject(content: string, talk?: boolean): Promise<void> {
+    await this.send({ cmd: 'inject', content, ...(talk ? { talk: true } : {}) });
   }
 
   /**
