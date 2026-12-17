@@ -9752,6 +9752,7 @@ function animLibraryFile(it: Record<string, unknown>): LibraryFile {
       of: str('of'),
       ofTitle: str('ofTitle'),
       hasMovie,
+      posterPath: inRoot(str('poster')),
       updatedAt: str('updatedAt'),
     },
   };
@@ -9817,6 +9818,8 @@ interface LibraryFile {
     of?: string;
     ofTitle?: string;
     hasMovie: boolean;
+    /** The model's own picture, under the moving one on the card. */
+    posterPath?: string;
     updatedAt?: string;
   };
 }
@@ -9913,7 +9916,7 @@ function LocalVideoThumb({ file, style, fallback, play = false }: { file: Librar
   const src = useAssetSrc(file);
   if (!src) return <>{fallback}</>;
   return play
-    ? <video src={src} muted autoPlay loop playsInline style={{ pointerEvents: 'none', ...style }} />
+    ? <video src={src} poster={file.anim?.posterPath ? `${convertFileSrc(file.anim.posterPath)}?v=${encodeURIComponent(file.anim.updatedAt ?? '')}` : undefined} muted autoPlay loop playsInline style={{ pointerEvents: 'none', ...style }} />
     : <video src={src} muted preload="metadata" style={style} />;
 }
 
