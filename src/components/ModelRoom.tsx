@@ -41,6 +41,8 @@ export interface IdeModel {
   options?: null | { set?: string; question: string; picked?: number; items: Array<{ label: string; note?: string; path: string; glbPath?: string; triangles?: number }> };
   /** Their own art, for Ava to use or test against. */
   references?: string[];
+  /** Pictures Ava found, with their credits. For looking, never in the model. */
+  found?: Array<{ file: string; title: string; source: string; page: string; author: string; licence: string; at: string; path: string }>;
   /** GIMP work: the finished files. */
   finals?: Array<{ file: string; path: string }>;
   history?: Array<{ number: number; label: string; at: string; path?: string }>;
@@ -82,9 +84,10 @@ export function modelPanelSummary(m: IdeModel | null, gimp = false, work: string
   if (!m) return `${roster} Nothing is on the stage: they are starting something new here. Ask what they want to make; a new piece needs a NEW name, because the same name continues the old work.`;
   const head = `${gimp ? 'Work' : 'Model'} on the stage: "${m.name}"${m.brief?.kind ? ` (a ${m.brief.kind})` : ''} (${m.built ? 'made' : 'not made yet'})`;
   const b = m.brief;
-  if (!b) return `${roster} ${head} · no brief yet`;
+  if (!b) return `${roster} ${head} · no brief yet${m.found?.length ? ` · pictures you found, on the card: ${m.found.map((p) => p.file).join(', ')}` : ''}`;
   const status = b.status === 'agreed' ? 'brief AGREED by them' : `brief waiting for their agreement${b.editedByPerson ? ' — THEY EDITED IT, work from their version' : ''}`;
-  const art = m.references?.length ? ` · their art in references/: ${m.references.join(', ')}` : '';
+  const art = (m.references?.length ? ` · their art in references/: ${m.references.join(', ')}` : '')
+    + (m.found?.length ? ` · pictures you found, on the card: ${m.found.map((p) => p.file).join(', ')}` : '');
   const opt = m.options;
   const waiting = !opt ? '' : opt.picked === undefined
     ? ` · OPTIONS ON THE STAGE waiting for their pick: ${opt.question} (${opt.items.map((o) => `"${o.label}"`).join(', ')})`
@@ -637,6 +640,41 @@ function OptionsStage({ model, onPick }: { model: IdeModel; onPick: (index: numb
   );
 }
 
+/** Pictures Ava found: what she is aiming at, credited. He opens the source, or takes one off. */
+function FoundPictures({ model }: { model: IdeModel }) {
+  const found = model.found ?? [];
+  const [over, setOver] = useState<string | null>(null);
+  if (!found.length) return null;
+  const open = (url: string) => { if (url) void import('@tauri-apps/plugin-opener').then(({ openUrl }) => openUrl(url)).catch(() => {}); };
+  return (
+    <div style={{ marginTop: 4 }}>
+      <p style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1.2, color: '#8b8398', margin: 0 }}>{tt('dash.studio.model.found_title', 'Pictures Ava found')}</p>
+      <p style={{ fontSize: 10.5, color: '#8b8398', margin: '2px 0 0', lineHeight: 1.4 }}>{tt('dash.studio.model.found_hint', 'What she is working from. Take off any that are wrong — your own art comes first.')}</p>
+      <div style={{ marginTop: 6, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+        {found.map((p) => (
+          <div key={p.file} onMouseEnter={() => setOver(p.file)} onMouseLeave={() => setOver(null)}
+            style={{ position: 'relative', borderRadius: 6, border: `1px solid ${BORDER}`, overflow: 'hidden', background: 'rgba(255,255,255,0.03)' }}>
+            <button onClick={() => open(p.page)} title={`${p.title}\n${p.author} · ${p.licence} · ${p.source}`}
+              style={{ display: 'block', width: '100%', aspectRatio: '1 / 1', padding: 0, border: 'none', background: 'none', cursor: p.page ? 'pointer' : 'default' }}>
+              <img src={fileUrl(p.path, p.at)} alt={p.title} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+            </button>
+            {over === p.file && (
+              <button onClick={() => { getSidecar().removeFoundPicture(model.slug, p.file).catch(() => {}); }}
+                aria-label={tt('dash.studio.model.found_remove', 'Take this picture off')} title={tt('dash.studio.model.found_remove', 'Take this picture off')}
+                style={{ position: 'absolute', right: 4, top: 4, width: 20, height: 20, borderRadius: 999, border: 'none', background: 'rgba(0,0,0,0.7)', color: '#fff', fontSize: 11, cursor: 'pointer', lineHeight: '20px', padding: 0 }}>
+                ×
+              </button>
+            )}
+            <p title={`${p.author} · ${p.licence}`} style={{ margin: 0, padding: '2px 4px', fontSize: 9.5, color: '#8b8398', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {p.licence === 'unknown' ? tt('dash.studio.model.found_look_only', 'Licence unknown — look only') : p.licence}
+            </p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS }) {
   const brief = model.brief;
   const [editing, setEditing] = useState(false);
@@ -660,6 +698,7 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
       <div style={{ ...card, padding: 16, gap: 8 }}>
         <p style={label}>{tt('dash.studio.model.brief', 'The brief')}</p>
         <p style={{ fontSize: 12, color: '#a6adc8', margin: 0 }}>{tt('dash.studio.model.brief_none', 'Ava hasn’t proposed a brief for this model yet.')}</p>
+        <div style={{ minHeight: 0, overflowY: 'auto' }}><FoundPictures model={model} /></div>
       </div>
     );
   }
@@ -733,6 +772,7 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
             <p style={{ fontSize: 12, color: '#a6adc8', margin: 0, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{brief.reasoning}</p>
           </div>
         )}
+        {!editing && <FoundPictures model={model} />}
       </div>
       <div style={{ flexShrink: 0, borderTop: `1px solid ${BORDER}`, padding: '10px 16px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         {editing ? (

@@ -1567,6 +1567,7 @@ async function emitModels() {
           sizeM: entry?.sizeM,
           blenderVersion: entry?.blenderVersion,
           references: m.references,
+          found: (m.found || []).map((p) => ({ ...p, path: join(core.modelsDir(), m.slug, 'references', 'found', p.file) })),
           options: m.options ? {
             set: m.options.set, question: m.options.question, picked: m.options.picked,
             items: m.options.options.map((o) => ({ label: o.label, note: o.note, triangles: o.triangles, path: join(core.modelsDir(), m.slug, o.preview), glbPath: join(core.modelsDir(), m.slug, o.glb) })),
@@ -5139,6 +5140,9 @@ rl.on('line', async (line) => {
       // His button — the only way a brief becomes agreed; design_build_model
       // refuses until then (enforced in core).
       core.agreeModelBrief(String(data.slug || '')).finally(emitModels);
+      break;
+    case 'remove_found_picture':
+      core.removeFoundPicture(String(data.slug || ''), String(data.file || '')).finally(emitModels);
       break;
     case 'save_model_brief':
       core.saveModelBriefEdits(String(data.slug || ''), data.fields || {}).finally(emitModels);

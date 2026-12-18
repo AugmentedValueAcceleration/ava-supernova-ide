@@ -516,6 +516,7 @@ export class SidecarManager {
   /** His button on the brief card — the only way a brief becomes agreed. */
   async agreeModelBrief(slug: string): Promise<void> { await this.send({ cmd: 'agree_model_brief', slug }); }
   async saveModelBrief(slug: string, fields: Record<string, string>): Promise<void> { await this.send({ cmd: 'save_model_brief', slug, fields }); }
+  async removeFoundPicture(slug: string, file: string): Promise<void> { await this.send({ cmd: 'remove_found_picture', slug, file }); }
   async openModelInBlender(slug: string, tool: 'blender' | 'upload' = 'blender', anyway = false): Promise<void> {
     this.askAboutOlderBlender();
     await this.send({ cmd: 'open_model_in_blender', slug, tool, ...(anyway ? { anyway } : {}) });
