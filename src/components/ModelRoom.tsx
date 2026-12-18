@@ -654,6 +654,7 @@ const CLIP_LABEL: Record<string, [string, string]> = {
   loops: ['dash.studio.model.clip_field.loops', 'Loops or once'],
   travel: ['dash.studio.model.clip_field.travel', 'On the spot or moving'],
   reference: ['dash.studio.model.clip_field.reference', 'Reference'],
+  beats: ['dash.studio.model.clip_field.beats', 'Beats (rough timing)'],
 };
 const clipLabel = (f: { key: string; label: string }) => (CLIP_LABEL[f.key] ? tt(CLIP_LABEL[f.key][0], CLIP_LABEL[f.key][1]) : f.label);
 type IdeClip = NonNullable<IdeModel['clips']>[number];
@@ -718,7 +719,7 @@ function ClipBriefRow({ model, clip }: { model: IdeModel; clip: IdeClip }) {
               </div>
               {editing
                 ? <textarea value={draft[f.key] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-                    rows={Math.min(4, Math.max(1, Math.ceil((draft[f.key]?.length ?? 0) / 42)))}
+                    rows={f.key === 'beats' ? Math.min(8, Math.max(3, (draft[f.key] ?? '').split('\n').length + 1)) : Math.min(4, Math.max(1, Math.ceil((draft[f.key]?.length ?? 0) / 42)))}
                     style={{ marginTop: 2, width: '100%', boxSizing: 'border-box', resize: 'vertical', borderRadius: 6, border: `1px solid ${BORDER}`, background: 'var(--bg-input, #1e1b2e)', color: '#cdd6f4', fontSize: 12, padding: '4px 8px', fontFamily: 'inherit' }} />
                 : <p style={{ fontSize: 12, color: '#cdd6f4', margin: 0, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{f.value || '—'}</p>}
             </div>

@@ -1569,7 +1569,7 @@ async function emitModels() {
           references: m.references,
           clips: (m.clips || []).map((c) => ({
             clip: c.clip, status: c.status, editedByPerson: !!c.editedByPerson, pictureFrom: c.pictureFrom, made: !!c.madeAt, madeOn: c.madeOn, reasoning: c.reasoning,
-            fields: core.CLIP_FIELDS.map(([key, label]) => ({ key, label, value: c[key] ?? '' })),
+            fields: core.clipCardFields(c),   // its beats too, edited as lines (brief plan, Phase 4)
           })),
           found: (m.found || []).map((p) => ({ ...p, path: join(core.modelsDir(), m.slug, 'references', 'found', p.file) })),
           options: m.options ? {
