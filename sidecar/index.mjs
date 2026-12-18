@@ -1568,7 +1568,7 @@ async function emitModels() {
           blenderVersion: entry?.blenderVersion,
           references: m.references,
           clips: (m.clips || []).map((c) => ({
-            clip: c.clip, status: c.status, editedByPerson: !!c.editedByPerson, pictureFrom: c.pictureFrom, made: !!c.madeAt, reasoning: c.reasoning,
+            clip: c.clip, status: c.status, editedByPerson: !!c.editedByPerson, pictureFrom: c.pictureFrom, made: !!c.madeAt, madeOn: c.madeOn, reasoning: c.reasoning,
             fields: core.CLIP_FIELDS.map(([key, label]) => ({ key, label, value: c[key] ?? '' })),
           })),
           found: (m.found || []).map((p) => ({ ...p, path: join(core.modelsDir(), m.slug, 'references', 'found', p.file) })),
@@ -1584,6 +1584,8 @@ async function emitModels() {
             reasoning: m.brief.reasoning,
             kind: m.brief.kind,
             pictureFrom: m.brief.pictureFrom,
+            standInFor: m.brief.standInFor,
+            mannequin: m.brief.mannequin,
             fields: core.briefFieldsFor(m.brief).map(([key, label]) => ({ key, label, value: m.brief[key] ?? '' })),
           } : null,
         };

@@ -42,7 +42,7 @@ export interface IdeModel {
   /** Their own art, for Ava to use or test against. */
   references?: string[];
   /** A character's animations, each with its own brief. */
-  clips?: Array<{ clip: string; status: 'proposed' | 'agreed'; editedByPerson: boolean; pictureFrom: 'chat' | 'card'; made: boolean; reasoning: string; fields: Array<{ key: string; label: string; value: string }> }>;
+  clips?: Array<{ clip: string; status: 'proposed' | 'agreed'; editedByPerson: boolean; pictureFrom: 'chat' | 'card'; made: boolean; madeOn?: string; reasoning: string; fields: Array<{ key: string; label: string; value: string }> }>;
   /** Pictures Ava found, with their credits. For looking, never in the model. */
   found?: Array<{ file: string; title: string; source: string; page: string; author: string; licence: string; at: string; path: string }>;
   /** GIMP work: the finished files. */
@@ -58,6 +58,9 @@ export interface IdeModel {
     kind?: 'prop' | 'character';
     /** Where his picture came from: his own words in chat, or typed on the card. */
     pictureFrom?: 'chat' | 'card';
+    /** A stand-in: the character (slug) Unreal's mannequin is standing in for. */
+    standInFor?: string;
+    mannequin?: 'quinn' | 'manny';
     fields: Array<{ key: string; label: string; value: string }>;
   };
 }
@@ -84,7 +87,7 @@ export function roomRoster(names: string[]): string {
 export function modelPanelSummary(m: IdeModel | null, gimp = false, work: string[] = []): string {
   const roster = roomRoster(work);
   if (!m) return `${roster} Nothing is on the stage: they are starting something new here. Ask what they want to make; a new piece needs a NEW name, because the same name continues the old work.`;
-  const head = `${gimp ? 'Work' : 'Model'} on the stage: "${m.name}"${m.brief?.kind ? ` (a ${m.brief.kind})` : ''} (${m.built ? 'made' : 'not made yet'})`;
+  const head = `${gimp ? 'Work' : 'Model'} on the stage: "${m.name}"${m.brief?.standInFor ? ` (a STAND-IN: Unreal's ${m.brief.mannequin === 'manny' ? 'Manny' : 'Quinn'} for the character "${m.brief.standInFor}"; its clips are that character's)` : m.brief?.kind ? ` (a ${m.brief.kind})` : ''} (${m.built ? 'made' : 'not made yet'})`;
   const b = m.brief;
   if (!b) return `${roster} ${head} · no brief yet${m.found?.length ? ` · pictures you found, on the card: ${m.found.map((p) => p.file).join(', ')}` : ''}`;
   const status = b.status === 'agreed' ? 'brief AGREED by them' : `brief waiting for their agreement${b.editedByPerson ? ' — THEY EDITED IT, work from their version' : ''}`;
@@ -693,7 +696,7 @@ function ClipBriefRow({ model, clip }: { model: IdeModel; clip: IdeClip }) {
     if (changed.length) sayToAva(`I've edited the brief for the "${clip.clip}" animation — I changed ${changed.join(', ')}. Have a look at my version.`);
   };
   const chip = agreed && clip.made
-    ? { text: tt('dash.studio.model.clip_made', 'Made'), style: { background: 'rgba(96,165,250,0.14)', color: '#60a5fa' } }
+    ? { text: clip.madeOn ? tt('dash.studio.model.clip_made_on', 'Made on {who} (stand-in)').replace('{who}', clip.madeOn) : tt('dash.studio.model.clip_made', 'Made'), style: { background: 'rgba(96,165,250,0.14)', color: '#60a5fa' } }
     : agreed
     ? { text: tt('dash.studio.model.agreed', 'Agreed'), style: { background: 'rgba(52,211,153,0.12)', color: '#34d399' } }
     : { text: tt('dash.studio.model.proposed', 'Waiting for you'), style: { background: 'rgba(240,162,75,0.14)', color: '#f0a24b' } };
@@ -851,6 +854,11 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
         </span>
       </div>
       <div style={{ minHeight: 0, flex: 1, overflowY: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {modelBrief && brief.standInFor && (
+          <p style={{ margin: 0, borderRadius: 8, background: 'rgba(96,165,250,0.08)', padding: '6px 10px', fontSize: 11.5, color: '#a6adc8', lineHeight: 1.5 }}>
+            {tt('dash.studio.model.stand_in_note', 'Unreal’s {who} is standing in until the character’s body is built. Its animations belong to the character, and come across to it later.').replace('{who}', brief.mannequin === 'manny' ? 'Manny' : 'Quinn')}
+          </p>
+        )}
         {picture && (
           <div style={{ borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent) 30%, transparent)', background: 'color-mix(in srgb, var(--accent) 5%, transparent)', padding: '8px 12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
