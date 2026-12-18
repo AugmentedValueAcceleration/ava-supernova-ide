@@ -1183,43 +1183,10 @@ function SidebarApiKeys() {
 
 /* ---------- Dashboard Panel ---------- */
 
-/**
- * "Early Access" — shipped, usable, and still moving under your feet.
- *
- * Not a warning label and not an apology: it's the honest state of a surface that
- * works but hasn't settled. Telling someone up front costs nothing; letting them
- * find out by being surprised costs their trust.
- */
-function EarlyAccessBadge() {
-  useLocale();
-  return (
-    <span style={{
-      flexShrink: 0,
-      padding: '1px 5px',
-      borderRadius: 4,
-      border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)',
-      background: 'color-mix(in srgb, var(--accent) 12%, transparent)',
-      color: 'var(--accent)',
-      fontSize: 8,
-      fontWeight: 700,
-      letterSpacing: '0.06em',
-      textTransform: 'uppercase',
-      lineHeight: 1.5,
-      whiteSpace: 'nowrap',
-    }}>
-      {t('dash.cc.early_access')}
-    </span>
-  );
-}
-
 // Flat nav — Phosphor duotone icons replacing the previous emoji glyphs.
 // Same lineup the extension sidebar uses; identity-mapped one-to-one.
 //
-// `earlyAccess` marks the rooms that are shipped and usable but still evolving:
-// Health & Nutrition, Learning, Creative Studio (and, in the mode picker, Desktop
-// Automation). It's not a warning — it tells someone where a feature actually is
-// in its development, which is exactly what we'd want to be told. Keep this in
-// step with the extension's NavSidebar.
+// Keep this in step with the extension's NavSidebar.
 /**
  * Order + naming mirror the extension sidebar exactly (Health before Learning;
  * "Ava Chat", "Usage & History", extension descriptions).
@@ -1228,16 +1195,16 @@ function EarlyAccessBadge() {
  * text here would freeze it at module load — the nav would keep the language it
  * was first built in and never follow a locale change.
  */
-const NAV_ITEMS: { id: string; Icon: PhIconType; labelKey: string; descKey: string; earlyAccess?: boolean }[] = [
+const NAV_ITEMS: { id: string; Icon: PhIconType; labelKey: string; descKey: string }[] = [
   { id: 'command-centre',  Icon: PhCommand,  labelKey: 'dash.nav.command_centre',  descKey: 'dash.nav.command_centre_desc' },
   { id: 'ava-chat',        Icon: PhChat,     labelKey: 'dash.nav.ava_chat',        descKey: 'dash.nav.ava_chat_desc' },
   { id: 'planner',         Icon: PhPlanner,  labelKey: 'dash.nav.planner',         descKey: 'dash.nav.planner_desc' },
   { id: 'library',         Icon: PhLibrary,  labelKey: 'dash.nav.library',         descKey: 'dash.nav.library_desc' },
-  { id: 'health',          Icon: PhHealth,   labelKey: 'dash.nav.health',          descKey: 'dash.nav.health_desc', earlyAccess: true },
-  { id: 'learning',        Icon: PhLearning, labelKey: 'dash.nav.learning',        descKey: 'dash.nav.learning_desc', earlyAccess: true },
+  { id: 'health',          Icon: PhHealth,   labelKey: 'dash.nav.health',          descKey: 'dash.nav.health_desc' },
+  { id: 'learning',        Icon: PhLearning, labelKey: 'dash.nav.learning',        descKey: 'dash.nav.learning_desc' },
   // The Brainstorm room (plan 2026-11-17-brainstorm). Keep in step with the extension's NavSidebar.
-  { id: 'brainstorm',      Icon: PhBrainstorm, labelKey: 'dash.nav.brainstorm',  descKey: 'dash.nav.brainstorm_desc', earlyAccess: true },
-  { id: 'creative-studio', Icon: PhCreative, labelKey: 'dash.nav.creative_studio', descKey: 'dash.nav.creative_studio_desc', earlyAccess: true },
+  { id: 'brainstorm',      Icon: PhBrainstorm, labelKey: 'dash.nav.brainstorm',  descKey: 'dash.nav.brainstorm_desc' },
+  { id: 'creative-studio', Icon: PhCreative, labelKey: 'dash.nav.creative_studio', descKey: 'dash.nav.creative_studio_desc' },
   // What Ava knows about you, and where (plan 2026-11-27-profile-index). Keep in step with the extension's NavSidebar.
   { id: 'profile',         Icon: PhProfile,  labelKey: 'dash.nav.profile',         descKey: 'dash.nav.profile_desc' },
   { id: 'memory',          Icon: PhMemory,   labelKey: 'dash.nav.memory',          descKey: 'dash.nav.memory_desc' },
@@ -1334,7 +1301,6 @@ function DashboardPanel({ onDashboardSelect, activePage, collapsed = false }: { 
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ fontWeight: 500, fontSize: 12 }}>{t(item.labelKey)}</span>
-                  {item.earlyAccess && <EarlyAccessBadge />}
                 </div>
                 <div style={{ fontSize: 10, color: '#585b70', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(item.descKey)}</div>
               </div>
