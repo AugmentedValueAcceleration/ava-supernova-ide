@@ -669,6 +669,7 @@ function ClipBriefs({ model }: { model: IdeModel }) {
           {tt('dash.studio.model.clip_new', 'New animation')}
         </button>
       </div>
+      <p style={{ fontSize: 10.5, fontStyle: 'italic', color: '#8b8398', margin: '2px 0 0', lineHeight: 1.4 }}>{tt('dash.studio.model.clips_wip', 'Work in progress: character animation is being actively tuned.')}</p>
       {clips.length === 0
         ? <p style={{ fontSize: 11, color: '#8b8398', margin: '4px 0 0', lineHeight: 1.4 }}>{tt('dash.studio.model.clips_none', 'No animations yet. Ask Ava for one — she’ll ask what you want to see first.')}</p>
         : <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
