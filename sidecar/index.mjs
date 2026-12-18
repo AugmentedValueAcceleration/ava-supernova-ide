@@ -1567,6 +1567,10 @@ async function emitModels() {
           sizeM: entry?.sizeM,
           blenderVersion: entry?.blenderVersion,
           references: m.references,
+          clips: (m.clips || []).map((c) => ({
+            clip: c.clip, status: c.status, editedByPerson: !!c.editedByPerson, pictureFrom: c.pictureFrom, made: !!c.madeAt, reasoning: c.reasoning,
+            fields: core.CLIP_FIELDS.map(([key, label]) => ({ key, label, value: c[key] ?? '' })),
+          })),
           found: (m.found || []).map((p) => ({ ...p, path: join(core.modelsDir(), m.slug, 'references', 'found', p.file) })),
           options: m.options ? {
             set: m.options.set, question: m.options.question, picked: m.options.picked,
@@ -5140,6 +5144,12 @@ rl.on('line', async (line) => {
       // His button — the only way a brief becomes agreed; design_build_model
       // refuses until then (enforced in core).
       core.agreeModelBrief(String(data.slug || '')).finally(emitModels);
+      break;
+    case 'agree_clip_brief':
+      core.agreeClipBrief(String(data.slug || ''), String(data.clip || '')).finally(emitModels);
+      break;
+    case 'save_clip_brief':
+      core.saveClipBriefEdits(String(data.slug || ''), String(data.clip || ''), data.fields || {}).finally(emitModels);
       break;
     case 'remove_found_picture':
       core.removeFoundPicture(String(data.slug || ''), String(data.file || '')).finally(emitModels);

@@ -41,6 +41,8 @@ export interface IdeModel {
   options?: null | { set?: string; question: string; picked?: number; items: Array<{ label: string; note?: string; path: string; glbPath?: string; triangles?: number }> };
   /** Their own art, for Ava to use or test against. */
   references?: string[];
+  /** A character's animations, each with its own brief. */
+  clips?: Array<{ clip: string; status: 'proposed' | 'agreed'; editedByPerson: boolean; pictureFrom: 'chat' | 'card'; made: boolean; reasoning: string; fields: Array<{ key: string; label: string; value: string }> }>;
   /** Pictures Ava found, with their credits. For looking, never in the model. */
   found?: Array<{ file: string; title: string; source: string; page: string; author: string; licence: string; at: string; path: string }>;
   /** GIMP work: the finished files. */
@@ -87,7 +89,8 @@ export function modelPanelSummary(m: IdeModel | null, gimp = false, work: string
   if (!b) return `${roster} ${head} · no brief yet${m.found?.length ? ` · pictures you found, on the card: ${m.found.map((p) => p.file).join(', ')}` : ''}`;
   const status = b.status === 'agreed' ? 'brief AGREED by them' : `brief waiting for their agreement${b.editedByPerson ? ' — THEY EDITED IT, work from their version' : ''}`;
   const art = (m.references?.length ? ` · their art in references/: ${m.references.join(', ')}` : '')
-    + (m.found?.length ? ` · pictures you found, on the card: ${m.found.map((p) => p.file).join(', ')}` : '');
+    + (m.found?.length ? ` · pictures you found, on the card: ${m.found.map((p) => p.file).join(', ')}` : '')
+    + (m.clips?.length ? ` · ANIMATIONS, each with its own clip brief: ${m.clips.map((c) => `"${c.clip}" (${c.status === 'agreed' ? `AGREED${c.made ? ', made' : ''}` : 'waiting for their agreement'}${c.editedByPerson ? ', THEY EDITED IT, work from their version' : ''}: ${c.fields.map((f) => `${f.label}: ${f.value}`).join('; ')})`).join(' · ')}` : '');
   const opt = m.options;
   const waiting = !opt ? '' : opt.picked === undefined
     ? ` · OPTIONS ON THE STAGE waiting for their pick: ${opt.question} (${opt.items.map((o) => `"${o.label}"`).join(', ')})`
@@ -433,6 +436,7 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
             <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
               <button style={btn(true)} onClick={() => sayToAva('I\u2019d like to make a prop or object.')}>{tt('dash.studio.model.kind_prop_button', 'A prop or object')}</button>
               <button style={btn(true)} onClick={() => sayToAva('I\u2019d like to make a character.')}>{tt('dash.studio.model.kind_character_button', 'A character')}</button>
+              <button style={btn(true)} onClick={() => sayToAva('I\u2019d like to make an animation for one of my characters.')}>{tt('dash.studio.model.kind_animation_button', 'An animation')}</button>
             </div>
           )}
         </div>
@@ -640,6 +644,111 @@ function OptionsStage({ model, onPick }: { model: IdeModel; onPick: (index: numb
   );
 }
 
+const pendingClipAgree = new Set<string>();
+const CLIP_LABEL: Record<string, [string, string]> = {
+  picture: ['dash.studio.model.field.picture', 'What you want to see'],
+  feel: ['dash.studio.model.clip_field.feel', 'The feel'],
+  loops: ['dash.studio.model.clip_field.loops', 'Loops or once'],
+  travel: ['dash.studio.model.clip_field.travel', 'On the spot or moving'],
+  reference: ['dash.studio.model.clip_field.reference', 'Reference'],
+};
+const clipLabel = (f: { key: string; label: string }) => (CLIP_LABEL[f.key] ? tt(CLIP_LABEL[f.key][0], CLIP_LABEL[f.key][1]) : f.label);
+type IdeClip = NonNullable<IdeModel['clips']>[number];
+
+/** A character's animations: each its own brief, his picture first, agreed on its own. */
+function ClipBriefs({ model }: { model: IdeModel }) {
+  const clips = model.clips ?? [];
+  return (
+    <div style={{ marginTop: 4 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <p style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1.2, color: '#8b8398', margin: 0 }}>{tt('dash.studio.model.clips_title', 'Animations')}</p>
+        <button style={{ ...btn(), marginLeft: 'auto', padding: '2px 8px', fontSize: 10.5 }} onClick={() => sayToAva(`I'd like a new animation for "${model.name}".`)}>
+          {tt('dash.studio.model.clip_new', 'New animation')}
+        </button>
+      </div>
+      {clips.length === 0
+        ? <p style={{ fontSize: 11, color: '#8b8398', margin: '4px 0 0', lineHeight: 1.4 }}>{tt('dash.studio.model.clips_none', 'No animations yet. Ask Ava for one — she’ll ask what you want to see first.')}</p>
+        : <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {clips.map((c) => <ClipBriefRow key={c.clip + c.status + c.fields.map((f) => f.value).join('|')} model={model} clip={c} />)}
+          </div>}
+    </div>
+  );
+}
+
+function ClipBriefRow({ model, clip }: { model: IdeModel; clip: IdeClip }) {
+  const id = `${model.slug}/${clip.clip}`;
+  useEffect(() => {
+    if (clip.status === 'agreed' && pendingClipAgree.delete(id)) {
+      sayToAva(`I've agreed the brief for the "${clip.clip}" animation${studioTalkOn() ? '.' : ' — go ahead and make it.'}`);
+    }
+  }, [clip.status, id, clip.clip]);
+  const [open, setOpen] = useState(clip.status !== 'agreed');
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(clip.fields.map((f) => [f.key, f.value])));
+  const agreed = clip.status === 'agreed';
+  const save = () => {
+    const changed = clip.fields.filter((f) => (draft[f.key] ?? '').trim() !== f.value).map((f) => clipLabel(f).toLowerCase());
+    getSidecar().saveClipBrief(model.slug, clip.clip, draft).catch(() => {});
+    setEditing(false);
+    if (changed.length) sayToAva(`I've edited the brief for the "${clip.clip}" animation — I changed ${changed.join(', ')}. Have a look at my version.`);
+  };
+  const chip = agreed && clip.made
+    ? { text: tt('dash.studio.model.clip_made', 'Made'), style: { background: 'rgba(96,165,250,0.14)', color: '#60a5fa' } }
+    : agreed
+    ? { text: tt('dash.studio.model.agreed', 'Agreed'), style: { background: 'rgba(52,211,153,0.12)', color: '#34d399' } }
+    : { text: tt('dash.studio.model.proposed', 'Waiting for you'), style: { background: 'rgba(240,162,75,0.14)', color: '#f0a24b' } };
+  return (
+    <div style={{ borderRadius: 8, border: `1px solid ${BORDER}` }}>
+      <button onClick={() => setOpen((o) => !o)} style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 8, padding: '6px 10px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}>
+        <span style={{ fontSize: 10, color: '#8b8398' }}>{open ? '\u25BE' : '\u25B8'}</span>
+        <span style={{ fontSize: 12, color: '#cdd6f4' }}>{clip.clip}</span>
+        <span style={{ marginLeft: 'auto', borderRadius: 999, padding: '2px 8px', fontSize: 10, fontWeight: 500, ...chip.style }}>{chip.text}</span>
+      </button>
+      {open && (
+        <div style={{ borderTop: `1px solid ${BORDER}`, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {clip.fields.map((f) => (
+            <div key={f.key} style={f.key === 'picture' ? { borderRadius: 6, border: '1px solid color-mix(in srgb, var(--accent) 30%, transparent)', background: 'color-mix(in srgb, var(--accent) 5%, transparent)', padding: '6px 8px' } : undefined}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <p style={{ fontSize: 10.5, color: '#8b8398', margin: 0 }}>{clipLabel(f)}</p>
+                {f.key === 'picture' && <span style={{ marginLeft: 'auto', fontSize: 10, color: '#8b8398' }}>{tt('dash.studio.model.your_words', 'Your words')}</span>}
+              </div>
+              {editing
+                ? <textarea value={draft[f.key] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
+                    rows={Math.min(4, Math.max(1, Math.ceil((draft[f.key]?.length ?? 0) / 42)))}
+                    style={{ marginTop: 2, width: '100%', boxSizing: 'border-box', resize: 'vertical', borderRadius: 6, border: `1px solid ${BORDER}`, background: 'var(--bg-input, #1e1b2e)', color: '#cdd6f4', fontSize: 12, padding: '4px 8px', fontFamily: 'inherit' }} />
+                : <p style={{ fontSize: 12, color: '#cdd6f4', margin: 0, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{f.value || '—'}</p>}
+            </div>
+          ))}
+          {clip.reasoning && !editing && (
+            <div style={{ borderRadius: 6, background: 'rgba(255,255,255,0.04)', padding: '6px 8px' }}>
+              <p style={{ fontSize: 10.5, color: '#8b8398', margin: 0 }}>{tt('dash.studio.model.reasoning', 'Ava’s reasoning')}</p>
+              <p style={{ fontSize: 11.5, color: '#a6adc8', margin: 0, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{clip.reasoning}</p>
+            </div>
+          )}
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            {editing ? (
+              <>
+                <button style={btn(true)} onClick={save}>{tt('dash.studio.model.save', 'Save changes')}</button>
+                <button style={btn()} onClick={() => setEditing(false)}>{tt('dash.studio.model.cancel', 'Cancel')}</button>
+              </>
+            ) : (
+              <>
+                {!agreed && (
+                  <button style={btn(true)} onClick={() => { pendingClipAgree.add(id); getSidecar().agreeClipBrief(model.slug, clip.clip).catch(() => {}); }}>
+                    {tt('dash.studio.model.clip_agree', 'Agree this animation')}
+                  </button>
+                )}
+                <button style={btn()} onClick={() => setEditing(true)}>{tt('dash.studio.model.edit', 'Edit')}</button>
+                {clip.editedByPerson && !agreed && <span style={{ fontSize: 10.5, color: '#8b8398' }}>{tt('dash.studio.model.edited_hint', 'You edited this — agree it when it’s right.')}</span>}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Pictures Ava found: what she is aiming at, credited. He opens the source, or takes one off. */
 function FoundPictures({ model }: { model: IdeModel }) {
   const found = model.found ?? [];
@@ -772,6 +881,7 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
             <p style={{ fontSize: 12, color: '#a6adc8', margin: 0, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{brief.reasoning}</p>
           </div>
         )}
+        {!editing && modelBrief && brief.kind === 'character' && <ClipBriefs model={model} />}
         {!editing && <FoundPictures model={model} />}
       </div>
       <div style={{ flexShrink: 0, borderTop: `1px solid ${BORDER}`, padding: '10px 16px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
