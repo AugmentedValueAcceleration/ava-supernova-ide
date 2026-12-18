@@ -511,6 +511,8 @@ export class SidecarManager {
   // ── Design Studio 3D (Blender) ── answers come back as events:
   // `models_list`, `model_action_result`, `blender_status`, `creative_changed`.
   async listModels(): Promise<void> { await this.send({ cmd: 'list_models' }); }
+  /** Pick up changes made straight in Blender. Answers with `outside_check` events: running, then done. */
+  async checkOutsideChanges(): Promise<void> { await this.send({ cmd: 'check_outside_changes' }); }
   /** His button on the brief card — the only way a brief becomes agreed. */
   async agreeModelBrief(slug: string): Promise<void> { await this.send({ cmd: 'agree_model_brief', slug }); }
   async saveModelBrief(slug: string, fields: Record<string, string>): Promise<void> { await this.send({ cmd: 'save_model_brief', slug, fields }); }

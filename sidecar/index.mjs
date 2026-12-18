@@ -5125,6 +5125,14 @@ rl.on('line', async (line) => {
       watchModels();
       emitModels();
       break;
+    case 'check_outside_changes':
+      // Changes made straight in Blender: picked up when the room loads, and on
+      // its Refresh button. Same core function as the extension.
+      emit({ event: 'outside_check', state: 'running' });
+      core.checkOutsideChanges({ skip: Array.isArray(data.skip) ? data.skip : [], onStart: (slug) => emit({ event: 'outside_check', state: 'running', slug }) })
+        .catch((err) => ({ checked: 0, changed: [], error: err?.message || String(err) }))
+        .then((r) => { if (r.changed.length) { emitModels(); emit({ event: 'creative_changed' }); } emit({ event: 'outside_check', state: 'done', changed: r.changed, error: r.error }); });
+      break;
     case 'agree_model_brief':
       // His button — the only way a brief becomes agreed; design_build_model
       // refuses until then (enforced in core).
