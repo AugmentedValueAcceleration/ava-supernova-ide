@@ -1577,7 +1577,9 @@ async function emitModels() {
             status: m.brief.status,
             editedByPerson: !!m.brief.editedByPerson,
             reasoning: m.brief.reasoning,
-            fields: core.BRIEF_FIELDS.map(([key, label]) => ({ key, label, value: m.brief[key] })),
+            kind: m.brief.kind,
+            pictureFrom: m.brief.pictureFrom,
+            fields: core.briefFieldsFor(m.brief).map(([key, label]) => ({ key, label, value: m.brief[key] ?? '' })),
           } : null,
         };
       }),

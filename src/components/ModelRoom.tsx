@@ -50,6 +50,10 @@ export interface IdeModel {
     status: 'proposed' | 'agreed';
     editedByPerson: boolean;
     reasoning: string;
+    /** Blender briefs: what is being made. Older briefs have none. */
+    kind?: 'prop' | 'character';
+    /** Where his picture came from: his own words in chat, or typed on the card. */
+    pictureFrom?: 'chat' | 'card';
     fields: Array<{ key: string; label: string; value: string }>;
   };
 }
@@ -76,7 +80,7 @@ export function roomRoster(names: string[]): string {
 export function modelPanelSummary(m: IdeModel | null, gimp = false, work: string[] = []): string {
   const roster = roomRoster(work);
   if (!m) return `${roster} Nothing is on the stage: they are starting something new here. Ask what they want to make; a new piece needs a NEW name, because the same name continues the old work.`;
-  const head = `${gimp ? 'Work' : 'Model'} on the stage: "${m.name}" (${m.built ? 'made' : 'not made yet'})`;
+  const head = `${gimp ? 'Work' : 'Model'} on the stage: "${m.name}"${m.brief?.kind ? ` (a ${m.brief.kind})` : ''} (${m.built ? 'made' : 'not made yet'})`;
   const b = m.brief;
   if (!b) return `${roster} ${head} · no brief yet`;
   const status = b.status === 'agreed' ? 'brief AGREED by them' : `brief waiting for their agreement${b.editedByPerson ? ' — THEY EDITED IT, work from their version' : ''}`;
@@ -115,7 +119,7 @@ const ROOMS = {
     titleKey: 'dash.studio.model.title', title: 'Blender (Headless)',
     subtitleKey: 'dash.studio.model.subtitle', subtitle: 'Built in Blender on your computer — free. The brief comes first: Ava researches it, you agree it, then you build it together.',
     openKey: 'library.model.open_in_blender', open: 'Open in Blender',
-    emptySub: 'She\u2019ll research real references and measurements, then put a brief here for you to question and agree before anything is built.',
+    emptySub: 'Pick what you\u2019re making, then tell Ava what you want to see. She researches the rest and puts a brief here for you to question and agree before anything is built.',
   },
   gimp: {
     listed: 'image_work_list',
@@ -420,6 +424,14 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
           <p style={{ maxWidth: 440, fontSize: 12, color: '#8b8398', margin: 0, lineHeight: 1.6 }}>
             {tt(`dash.studio.${tool}.empty_sub`, room.emptySub)}
           </p>
+          {tool === 'blender' && (
+            // The kind comes first, then his picture: she asks what he wants to
+            // see and waits for it before she researches anything.
+            <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+              <button style={btn(true)} onClick={() => sayToAva('I\u2019d like to make a prop or object.')}>{tt('dash.studio.model.kind_prop_button', 'A prop or object')}</button>
+              <button style={btn(true)} onClick={() => sayToAva('I\u2019d like to make a character.')}>{tt('dash.studio.model.kind_character_button', 'A character')}</button>
+            </div>
+          )}
         </div>
       ) : (
         <div style={{ flex: 1, minHeight: 0, display: 'grid', gap: 16, overflow: 'hidden', gridTemplateColumns: 'minmax(280px, 380px) 1fr' }}>
@@ -653,8 +665,20 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
   }
 
   const agreed = brief.status === 'agreed';
+  // A Blender brief: his picture at the top, in his words; everything below is
+  // Ava's research and proposal. GIMP briefs keep their plain list.
+  const modelBrief = tool === 'blender';
+  const picture = modelBrief ? brief.fields.find((f) => f.key === 'picture') : undefined;
+  const rest = picture ? brief.fields.filter((f) => f.key !== 'picture') : brief.fields;
+  const labelOf = (f: { key: string; label: string }) => !modelBrief ? f.label
+    : tt(`dash.studio.model.field.${brief.kind === 'character' && (f.key === 'what' || f.key === 'movement') ? `character_${f.key}` : !brief.kind && f.key === 'movement' ? 'movement_any' : f.key}`, f.label);
+  const fieldInput = (key: string) => (
+    <textarea value={draft[key] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+      rows={Math.min(4, Math.max(1, Math.ceil((draft[key]?.length ?? 0) / 42)))}
+      style={{ marginTop: 2, width: '100%', boxSizing: 'border-box', resize: 'vertical', borderRadius: 6, border: `1px solid ${BORDER}`, background: 'var(--bg-input, #1e1b2e)', color: '#cdd6f4', fontSize: 12, padding: '4px 8px', fontFamily: 'inherit' }} />
+  );
   const save = () => {
-    const changed = brief.fields.filter((f) => (draft[f.key] ?? '').trim() !== f.value).map((f) => f.label.toLowerCase());
+    const changed = brief.fields.filter((f) => (draft[f.key] ?? '').trim() !== f.value).map((f) => labelOf(f).toLowerCase());
     (tool === 'gimp' ? getSidecar().saveImageBrief(model.slug, draft) : getSidecar().saveModelBrief(model.slug, draft)).catch(() => {});
     setEditing(false);
     if (changed.length) sayToAva(`I've edited the brief for "${model.name}" — I changed ${changed.join(', ')}. Have a look at my version.`);
@@ -668,20 +692,37 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
     <div style={card}>
       <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, borderBottom: `1px solid ${BORDER}`, padding: '10px 16px' }}>
         <p style={label}>{tt('dash.studio.model.brief', 'The brief')}</p>
+        {modelBrief && brief.kind && (
+          <span style={{ borderRadius: 999, border: `1px solid ${BORDER}`, padding: '2px 8px', fontSize: 10, fontWeight: 500, color: '#a6adc8' }}>
+            {brief.kind === 'character' ? tt('dash.studio.model.kind_character', 'Character') : tt('dash.studio.model.kind_prop', 'Prop')}
+          </span>
+        )}
         <span style={{ marginLeft: 'auto', borderRadius: 999, padding: '2px 8px', fontSize: 10, fontWeight: 500,
           ...(agreed ? { background: 'rgba(52,211,153,0.12)', color: '#34d399' } : { background: 'rgba(240,162,75,0.14)', color: '#f0a24b' }) }}>
           {agreed ? tt('dash.studio.model.agreed', 'Agreed') : tt('dash.studio.model.proposed', 'Waiting for you')}
         </span>
       </div>
       <div style={{ minHeight: 0, flex: 1, overflowY: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {brief.fields.map((f) => (
+        {picture && (
+          <div style={{ borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent) 30%, transparent)', background: 'color-mix(in srgb, var(--accent) 5%, transparent)', padding: '8px 12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <p style={{ fontSize: 10.5, fontWeight: 500, color: '#a6adc8', margin: 0 }}>{labelOf(picture)}</p>
+              <span style={{ marginLeft: 'auto', fontSize: 10, color: '#8b8398' }}>
+                {picture.value ? tt('dash.studio.model.your_words', 'Your words') : tt('dash.studio.model.picture_missing', 'Not given yet')}
+              </span>
+            </div>
+            {editing ? fieldInput(picture.key) : (
+              <p style={{ fontSize: 12, color: '#cdd6f4', margin: 0, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                {picture.value || tt('dash.studio.model.picture_missing_hint', 'Tell Ava what you want to see — in your own words.')}
+              </p>
+            )}
+          </div>
+        )}
+        {picture && <p style={{ ...label, marginTop: 4 }}>{tt('dash.studio.model.proposal', 'Ava\u2019s research and proposal')}</p>}
+        {rest.map((f) => (
           <div key={f.key}>
-            <p style={{ fontSize: 10.5, color: '#8b8398', margin: 0 }}>{f.label}</p>
-            {editing ? (
-              <textarea value={draft[f.key] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-                rows={Math.min(4, Math.max(1, Math.ceil((draft[f.key]?.length ?? 0) / 42)))}
-                style={{ marginTop: 2, width: '100%', boxSizing: 'border-box', resize: 'vertical', borderRadius: 6, border: `1px solid ${BORDER}`, background: 'var(--bg-input, #1e1b2e)', color: '#cdd6f4', fontSize: 12, padding: '4px 8px', fontFamily: 'inherit' }} />
-            ) : (
+            <p style={{ fontSize: 10.5, color: '#8b8398', margin: 0 }}>{labelOf(f)}</p>
+            {editing ? fieldInput(f.key) : (
               <p style={{ fontSize: 12, color: '#cdd6f4', margin: 0, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{f.value || '—'}</p>
             )}
           </div>
