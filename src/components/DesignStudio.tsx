@@ -2103,7 +2103,17 @@ function DesignArchitectDock({ showMessages, onComposerFocus, designRoom = 'icon
     return () => { getSidecar().offAny(handler); };
   }, []);
 
-  useEffect(() => { if (showMessages) endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, showMessages, pendingConfirm]);
+  useEffect(() => { if (showMessages) endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, pendingConfirm]);
+  // Sliding up: open at the latest message, and again once the slide has
+  // finished growing the dock (a smooth scroll mid-slide stopped short).
+  useEffect(() => {
+    if (!showMessages) return;
+    const down = () => endRef.current?.scrollIntoView({ behavior: 'instant' as ScrollBehavior, block: 'end' });
+    const frame = requestAnimationFrame(down);
+    const early = window.setTimeout(down, 160);
+    const late = window.setTimeout(down, 360);
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(early); window.clearTimeout(late); };
+  }, [showMessages]);
 
   const send = useCallback((raw: string) => {
     const text = raw.trim();
