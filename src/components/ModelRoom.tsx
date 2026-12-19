@@ -755,7 +755,7 @@ function ClipBriefRow({ model, clip }: { model: IdeModel; clip: IdeClip }) {
 }
 
 /** Pictures Ava found: what she is aiming at, credited. He opens the source, or takes one off. */
-function FoundPictures({ model }: { model: IdeModel }) {
+function FoundPictures({ model, room = 'blender' }: { model: IdeModel; room?: 'blender' | 'gimp' }) {
   const found = model.found ?? [];
   const [over, setOver] = useState<string | null>(null);
   if (!found.length) return null;
@@ -773,7 +773,7 @@ function FoundPictures({ model }: { model: IdeModel }) {
               <img src={fileUrl(p.path, p.at)} alt={p.title} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
             </button>
             {over === p.file && (
-              <button onClick={() => { getSidecar().removeFoundPicture(model.slug, p.file).catch(() => {}); }}
+              <button onClick={() => { getSidecar().removeFoundPicture(model.slug, p.file, room).catch(() => {}); }}
                 aria-label={tt('dash.studio.model.found_remove', 'Take this picture off')} title={tt('dash.studio.model.found_remove', 'Take this picture off')}
                 style={{ position: 'absolute', right: 4, top: 4, width: 20, height: 20, borderRadius: 999, border: 'none', background: 'rgba(0,0,0,0.7)', color: '#fff', fontSize: 11, cursor: 'pointer', lineHeight: '20px', padding: 0 }}>
                 ×
@@ -812,7 +812,7 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
       <div style={{ ...card, padding: 16, gap: 8 }}>
         <p style={label}>{tt('dash.studio.model.brief', 'The brief')}</p>
         <p style={{ fontSize: 12, color: '#a6adc8', margin: 0 }}>{tt('dash.studio.model.brief_none', 'Ava hasn’t proposed a brief for this model yet.')}</p>
-        <div style={{ minHeight: 0, overflowY: 'auto' }}><FoundPictures model={model} /></div>
+        <div style={{ minHeight: 0, overflowY: 'auto' }}><FoundPictures model={model} room={tool === 'gimp' ? 'gimp' : 'blender'} /></div>
       </div>
     );
   }
@@ -892,7 +892,7 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
           </div>
         )}
         {!editing && modelBrief && brief.kind === 'character' && <ClipBriefs model={model} />}
-        {!editing && <FoundPictures model={model} />}
+        {!editing && <FoundPictures model={model} room={tool === 'gimp' ? 'gimp' : 'blender'} />}
       </div>
       <div style={{ flexShrink: 0, borderTop: `1px solid ${BORDER}`, padding: '10px 16px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         {editing ? (

@@ -1814,6 +1814,8 @@ async function emitImageWork() {
             question: w.options.question,
             items: w.options.options.map((o) => ({ label: o.label, note: o.note, path: join(core.imagesDir(), w.slug, o.file) })),
           } : null,
+          // Pictures Ava found: credited, for looking (brief plan, GIMP G2).
+          found: (w.found || []).map((p) => ({ ...p, path: join(core.imagesDir(), w.slug, 'references', 'found', p.file) })),
           brief: w.brief ? {
             status: w.brief.status,
             editedByPerson: !!w.brief.editedByPerson,
@@ -5154,7 +5156,8 @@ rl.on('line', async (line) => {
       core.saveClipBriefEdits(String(data.slug || ''), String(data.clip || ''), data.fields || {}).finally(emitModels);
       break;
     case 'remove_found_picture':
-      core.removeFoundPicture(String(data.slug || ''), String(data.file || '')).finally(emitModels);
+      if (data.room === 'gimp') core.removeFoundPicture(String(data.slug || ''), String(data.file || ''), 'person', undefined, 'gimp').finally(emitImageWork);
+      else core.removeFoundPicture(String(data.slug || ''), String(data.file || '')).finally(emitModels);
       break;
     case 'save_model_brief':
       core.saveModelBriefEdits(String(data.slug || ''), data.fields || {}).finally(emitModels);
