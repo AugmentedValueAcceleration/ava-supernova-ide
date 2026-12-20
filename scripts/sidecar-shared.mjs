@@ -42,4 +42,10 @@ export async function copyDocumentAssets(outDir) {
   const dest = path.join(outDir, 'data');
   fs.mkdirSync(dest, { recursive: true });
   for (const f of fs.readdirSync(pdfkitData)) fs.copyFileSync(path.join(pdfkitData, f), path.join(dest, f));
+  // Blender's manual, as text, where core's blender-manual.ts looks beside the
+  // bundle (plan 2026-12-20-blender-knowledge). tauri.conf.json lists it.
+  const manual = path.resolve('..', 'core', 'vendor', 'blender-manual');
+  const manualDest = path.join(outDir, 'blender-manual');
+  fs.mkdirSync(manualDest, { recursive: true });
+  for (const f of fs.readdirSync(manual)) fs.copyFileSync(path.join(manual, f), path.join(manualDest, f));
 }

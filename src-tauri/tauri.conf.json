@@ -53,6 +53,7 @@
       "resources/browser-worker.mjs",
       "resources/data/*",
       "resources/fonts/*",
+      "resources/blender-manual/*",
       "resources/unreal/*",
       "resources/unreal/native/*"
     ],
