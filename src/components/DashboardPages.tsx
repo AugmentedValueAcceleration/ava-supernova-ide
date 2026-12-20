@@ -480,6 +480,7 @@ const MOOD_EMOJI: Record<number, string> = {
 const NEWS_CATEGORIES = [
   'world', 'ai', 'technology', 'open-source', 'security-privacy',
   'business', 'science', 'health', 'food', 'education', 'sport',
+  'ava-supernova',
 ] as const;
 
 // Keys, not resolved strings. As `label: t(...)` these ran once at module load \u2014
@@ -1037,6 +1038,7 @@ const ARTICLE_CATEGORIES: Record<string, { label: string; icon: string }> = {
   'food':             { label: 'Food & Nutrition',   icon: '🍳' },
   'education':        { label: 'Education',          icon: '🎓' },
   'sport':            { label: 'Sport',              icon: '⚽' },
+  'ava-supernova':    { label: 'Ava Supernova',      icon: '✨' },
 };
 
 /**
@@ -1185,6 +1187,8 @@ function IdeArticleReader({ article, related, onBack, onNavigateToArticle }: {
 }) {
   const [copied, setCopied] = useState(false);
   const cat = article.category ? ARTICLE_CATEGORIES[article.category] : null;
+  // Our own news says it is ours, before the first sentence.
+  const own = article.category === 'ava-supernova';
   const sources: any[] = article.sources || [];
   const quotes: any[] = article.quotes || [];
   const coverage: any = article.coverage || null;
@@ -1241,7 +1245,7 @@ function IdeArticleReader({ article, related, onBack, onNavigateToArticle }: {
           {article.priority === 'breaking' && (
             <span style={{ borderRadius: 9999, background: '#ef4444', padding: '3px 10px', fontSize: 9, fontWeight: 700, color: '#fff' }}>{t('dash.article.breaking')}</span>
           )}
-          {article.ai_generated && (
+          {article.ai_generated && !own && (
             <span style={{ borderRadius: 9999, background: 'rgba(255,255,255,0.1)', padding: '3px 10px', fontSize: 9, fontWeight: 700, color: 'var(--accent)', backdropFilter: 'blur(4px)' }}>{t('dash.article.ai_curated')}</span>
           )}
         </div>
@@ -1308,6 +1312,12 @@ function IdeArticleReader({ article, related, onBack, onNavigateToArticle }: {
             </a>
           )}
         </div>
+      )}
+
+      {own && (
+        <p style={{ margin: '0 0 24px', borderRadius: 12, border: '1px solid color-mix(in srgb, var(--accent) 30%, transparent)', background: 'color-mix(in srgb, var(--accent) 10%, transparent)', padding: '8px 12px', fontSize: 12, color: '#a6adc8' }}>
+          {t('dash.article.own_news')}
+        </p>
       )}
 
       {/* Article content */}
@@ -1560,9 +1570,11 @@ function CCNewsWidget({ articles, loading, onCategoryChange, selectedCategory, o
   // being breaking because you clicked Next.
   const breaking = articles.find(a => a.priority === 'breaking') ?? null;
   const leadPool = pageArticles.filter(a => a.slug !== breaking?.slug);
-  const lead = leadPool[0] ?? null;
-  const seconds = leadPool.slice(1, 3);
-  const rest = leadPool.slice(3);
+  // Our own news never leads just by being newest.
+  const lead = leadPool.find(a => a.category !== 'ava-supernova') ?? leadPool[0] ?? null;
+  const others = leadPool.filter(a => a !== lead);
+  const seconds = others.slice(0, 2);
+  const rest = others.slice(2);
 
   const openStory = (slug: string) =>
     onOpenArticle ? onOpenArticle(slug) : void openExternal(`https://avasupernova.com/news/${slug}`);
