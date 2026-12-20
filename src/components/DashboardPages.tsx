@@ -95,6 +95,7 @@ import { UsageTimeline } from './UsageTimeline';
 import { useLibraryFolders, useFolderSidebar, FoldersView, FolderCard, FolderDropBar, FolderSidebar, FolderGlyph, fileRef, uploadToLibrary as uploadFilesToLibrary, type FolderItem, type FolderRef } from './LibraryFolders';
 import { LessonPlayer, type PlayableLesson, type LessonStep } from './LessonPlayer';
 import { LearningRoomChat, seedLearningRoom } from './LearningRoomChat';
+import { OpenDesignStudioCard } from './OpenDesignStudioCard';
 import { seedHealthRoom } from './HealthRoomChat';
 import { CoursePath } from './CoursePath';
 import { Progression } from './Progression';
@@ -5954,6 +5955,11 @@ export function AvaChatPage() {
                       </div>
                     );
                   })}
+
+                  {/* Main-chat → Creative Studio handoff (open_design_studio) */}
+                  {msg.toolCalls?.filter(tc => tc.name === 'open_design_studio').slice(0, 1).map((tc, idx) => (
+                    <OpenDesignStudioCard key={`ds-${idx}`} args={tc.args} />
+                  ))}
 
                   {/* Inline images */}
                   {msg.images && msg.images.length > 0 && (

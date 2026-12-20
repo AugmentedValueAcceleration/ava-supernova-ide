@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { t, useLocale } from '../lib/i18n';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
 import { RoomModelPicker } from './RoomModelPicker';
+import { OpenDesignStudioCard } from './OpenDesignStudioCard';
 import {
   GraduationCap as PhGraduationCap,
   BookOpen as PhBookOpen,
@@ -27,7 +28,7 @@ interface RoomAttachment { name: string; dataUri: string; mimeType: string }
  * reload safety net. `__lobby__` is the no-active-course landing thread.
  */
 
-interface ToolChip { name: string; status: 'running' | 'done' | 'error' }
+interface ToolChip { name: string; status: 'running' | 'done' | 'error'; args?: Record<string, unknown> }
 interface RoomMessage {
   id: string;
   role: 'user' | 'ava' | 'error';
@@ -125,7 +126,7 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
             const copy = [...prev];
             const last = copy[copy.length - 1];
             if (last?.role === 'ava') {
-              copy[copy.length - 1] = { ...last, toolCalls: [...(last.toolCalls || []), { name: event.toolName || 'tool', status: 'running' }] };
+              copy[copy.length - 1] = { ...last, toolCalls: [...(last.toolCalls || []), { name: event.toolName || 'tool', status: 'running', ...(event.toolName === 'open_design_studio' ? { args: event.args } : {}) }] };
             }
             return copy;
           });
@@ -313,6 +314,8 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
                     {m.text}
                   </div>
                 )}
+                {/* A lesson needs an asset: the button into the Creative Studio. */}
+                {m.toolCalls?.filter((tc) => tc.name === 'open_design_studio').slice(0, 1).map((tc, i) => <OpenDesignStudioCard key={`ds-${i}`} args={tc.args} />)}
               </div>
             ))}
             {streaming && messages[messages.length - 1]?.text === '' && !pendingConfirm && (
