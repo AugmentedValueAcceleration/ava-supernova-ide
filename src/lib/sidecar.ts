@@ -32,6 +32,7 @@ export interface SidecarConfig {
   cwd: string;
   mode?: string;
   permissionMode?: 'strict' | 'balanced' | 'autonomous';
+  categoryPermissions?: Record<string, string>;
   language?: string;
   autoMemory?: boolean;
   /**
@@ -1049,12 +1050,9 @@ export class SidecarManager {
     await this.send({ cmd: 'set_cwd', cwd });
   }
 
-  async setPermission(mode: 'strict' | 'balanced' | 'autonomous' | 'custom'): Promise<void> {
-    await this.send({ cmd: 'set_permission', mode });
-  }
-
-  async setCategoryPermission(category: string, permission: string): Promise<void> {
-    await this.send({ cmd: 'set_category_permission', category, permission });
+  /** The mode, then each category the person set themselves. */
+  async setPermission(mode: 'strict' | 'balanced' | 'autonomous', categories: Record<string, string> = {}): Promise<void> {
+    await this.send({ cmd: 'set_permission', mode, categories });
   }
 
   async getAuditLog(): Promise<void> {

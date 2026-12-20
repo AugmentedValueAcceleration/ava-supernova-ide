@@ -68,6 +68,8 @@ import { buildPaletteDirective, filterPaletteActions, type PaletteTool, type Pal
 import { keyedFields, getProviderKeys, testAndSaveProviderKey, setProviderKey, type ProviderField } from '../lib/provider-keys';
 import { buildSidecarConfig, hasChatCapability, restartSidecar } from '../lib/sidecar-boot';
 import { syncSharedSettings } from '../lib/shared-settings';
+import { PERMISSIONS_CHANGED, choosePreset, readPermissions, saveCategoryPermission } from '../lib/permissions';
+import { ALL_CATEGORIES, CATEGORY_TOOL_HINTS, effectiveCategoryPermissions, shownPermissionMode } from '@ava/core/permission-categories';
 import { loadVault, saveVault } from '../lib/keychain';
 import { useLocalServers, setLocalServerKey, type LocalServerView } from '../lib/local-servers';
 import { ensureDataHome } from '../lib/data-root';
@@ -14314,6 +14316,11 @@ const BYOK_FIELD: Record<string, ProviderField> = {
   mistral: 'Mistral', xiaomi: 'Xiaomi', tencent: 'Tencent', nvidia: 'NVIDIA', brave: 'Brave',
 };
 
+const CATEGORY_EMOJI: Record<(typeof ALL_CATEGORIES)[number], string> = {
+  file_ops: '📁', shell: '💻', git: '🔀', web: '🌐', media: '🎨', blender: '🧊', design: '✏️',
+  database: '🗄️', system: '🖥️', documents: '📄', memory: '🧠', learning: '🎓',
+};
+
 export function SettingsPage() {
   useLocale();
   const defaultSettings = {
@@ -14358,6 +14365,24 @@ export function SettingsPage() {
     try { return { ...defaultSettings, ...JSON.parse(localStorage.getItem('ava-ide-settings') || '{}') }; }
     catch { return defaultSettings; }
   });
+  // Changed outside this page: "Always allow" on a card, or the extension.
+  useEffect(() => {
+    const reread = () => {
+      try { setSettings((s: any) => ({ ...s, ...JSON.parse(localStorage.getItem('ava-ide-settings') || '{}') })); } catch { /* keep what is shown */ }
+    };
+    window.addEventListener(PERMISSIONS_CHANGED, reread);
+    window.addEventListener('ava-shared-settings-changed', reread);
+    return () => {
+      window.removeEventListener(PERMISSIONS_CHANGED, reread);
+      window.removeEventListener('ava-shared-settings-changed', reread);
+    };
+  }, []);
+  // What the categories really do, and the mode they add up to — the same
+  // functions the registry reads.
+  const permissions = readPermissions();
+  const shownMode = shownPermissionMode(permissions.mode, permissions.categories);
+  const effectivePerms = effectiveCategoryPermissions(permissions.mode, permissions.categories);
+  const [askAutonomous, setAskAutonomous] = useState(false);
   // Desktop permission level — same hook as the chat-bar pill, so changes
   // here propagate there and vice versa. Hook handles localStorage + sidecar
   // push internally.
@@ -14832,11 +14857,14 @@ export function SettingsPage() {
               { key: 'balanced', icon: '\u2696\uFE0F', label: t('dash.settings.permission.balanced'), desc: t('dash.settings.permission.balanced_desc') },
               { key: 'autonomous', icon: '\uD83D\uDE80', label: t('dash.settings.permission.autonomous'), desc: t('dash.settings.permission.autonomous_desc') },
             ] as const).map(pm => {
-              const sel = settings.permissionMode === pm.key;
+              const sel = shownMode === pm.key;
               return (
                 <button
                   key={pm.key}
-                  onClick={() => saveImmediate('permissionMode', pm.key)}
+                  onClick={() => {
+                    if (pm.key !== 'autonomous') choosePreset(pm.key);
+                    else if (shownMode !== 'autonomous') setAskAutonomous(true);
+                  }}
                   style={{
                     background: sel ? 'color-mix(in srgb, var(--accent) 8%, transparent)' : 'rgba(26, 16, 40, 0.6)',
                     border: sel ? '1px solid color-mix(in srgb, var(--accent) 60%, transparent)' : '1px solid color-mix(in srgb, var(--accent) 12%, transparent)',
@@ -14856,49 +14884,54 @@ export function SettingsPage() {
           </div>
 
           {/* Custom mode indicator */}
-          {settings.permissionMode === 'custom' && (
+          {askAutonomous && (
+            <div
+              onClick={() => setAskAutonomous(false)}
+              style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
+            >
+              <div role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}
+                style={{ maxWidth: 620, maxHeight: '88vh', overflowY: 'auto', borderRadius: 12, background: '#181327', border: '1px solid color-mix(in srgb, var(--accent) 25%, transparent)', padding: 20 }}>
+                <div style={{ fontSize: 14, fontWeight: 600, color: '#cdd6f4', marginBottom: 12 }}>{t('dash.settings.permission.autonomous')}</div>
+                <div style={{ fontSize: 12, lineHeight: 1.6, color: '#a6adc8', whiteSpace: 'pre-line' }}>{t('dash.settings.autonomous_confirm')}</div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
+                  <button onClick={() => setAskAutonomous(false)}
+                    style={{ padding: '8px 16px', borderRadius: 8, border: '1px solid #45475a', background: 'transparent', color: '#a6adc8', fontSize: 12, cursor: 'pointer' }}>
+                    {t('dash.common.cancel')}
+                  </button>
+                  <button onClick={() => { setAskAutonomous(false); choosePreset('autonomous'); }}
+                    style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                    {t('dash.settings.autonomous_switch')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          {shownMode === 'custom' && (
             <div style={{ marginBottom: 12, borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent) 30%, transparent)', background: 'color-mix(in srgb, var(--accent) 5%, transparent)', padding: '8px 12px', fontSize: 11, color: '#c4b5fd' }}>
-              Custom — you've adjusted individual categories. Select a preset above to reset.
+              {t('dash.settings.custom_banner')}
             </div>
           )}
 
           {/* Category-level permissions */}
           <details style={{ marginBottom: 16 }}>
             <summary style={{ cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#a6adc8', userSelect: 'none' }}>
-              Customise by Category
+              {t('dash.settings.customise_by_category')}
             </summary>
             <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {([
-                // Labels are translated; each `desc` is a list of literal tool
-                // names (bash, glob, test_run) — identifiers, not prose.
-                { id: 'file_ops', icon: '📁', label: t('dash.perm.cat.file_ops'), desc: 'read, write, edit, glob, grep' },
-                { id: 'shell', icon: '💻', label: t('dash.perm.cat.shell'), desc: 'bash, test_run, test_generate' },
-                { id: 'git', icon: '🔀', label: t('dash.perm.cat.git'), desc: 'status, diff, commit, PR, rollback' },
-                { id: 'web', icon: '🌐', label: t('dash.perm.cat.web'), desc: 'search, http_request, browser' },
-                { id: 'media', icon: '🎨', label: t('dash.perm.cat.media'), desc: 'generate_image, generate_video, generate_voice, generate_music' },
-                { id: 'database', icon: '🗄️', label: t('dash.perm.cat.database'), desc: 'database_query' },
-                { id: 'system', icon: '🖥️', label: t('dash.perm.cat.system'), desc: 'desktop_*, browser_*' },
-                { id: 'documents', icon: '📄', label: t('dash.perm.cat.documents'), desc: 'docs, presentations, reports' },
-                { id: 'memory', icon: '🧠', label: t('dash.perm.cat.memory'), desc: 'save, recall, update, delete' },
-                { id: 'learning', icon: '🎓', label: t('dash.perm.cat.learning'), desc: 'create, teach, progress' },
-              ] as const).map(cat => {
-                const currentPerm = (settings as any).categoryPermissions?.[cat.id] || 'auto';
+              {ALL_CATEGORIES.map(id => ({ id, icon: CATEGORY_EMOJI[id] })).map(cat => {
+                const currentPerm = effectivePerms[cat.id];
                 return (
                   <div key={cat.id} style={{ display: 'flex', alignItems: 'center', gap: 12, borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent) 12%, transparent)', background: 'rgba(49,34,68,0.3)', padding: '8px 12px' }}>
                     <span style={{ fontSize: 14 }}>{cat.icon}</span>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 11, fontWeight: 500, color: '#a6adc8' }}>{cat.label}</div>
-                      <div style={{ fontSize: 9, color: '#6c7086', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cat.desc}</div>
+                      <div style={{ fontSize: 11, fontWeight: 500, color: '#a6adc8' }}>{t(`dash.perm.cat.${cat.id}`)}</div>
+                      <div style={{ fontSize: 9, color: '#6c7086', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{CATEGORY_TOOL_HINTS[cat.id]}{cat.id === 'system' ? ', desktop_*' : ''}</div>
                     </div>
                     <div style={{ display: 'flex', gap: 2, borderRadius: 6, border: '1px solid color-mix(in srgb, var(--accent) 12%, transparent)', background: 'rgba(26,16,40,0.6)', padding: 2 }}>
                       {(['auto', 'first_time', 'always_ask'] as const).map(perm => (
                         <button
                           key={perm}
-                          onClick={() => {
-                            const updated = { ...(settings as any).categoryPermissions, [cat.id]: perm };
-                            saveImmediate('categoryPermissions' as any, updated);
-                            getSidecar().setCategoryPermission(cat.id, perm).catch(() => {});
-                          }}
+                          onClick={() => saveCategoryPermission(cat.id, perm)}
                           style={{
                             padding: '2px 8px', borderRadius: 4, border: 'none', cursor: 'pointer', fontSize: 9, fontWeight: 500,
                             background: currentPerm === perm ? 'var(--accent)' : 'transparent',
@@ -14906,7 +14939,7 @@ export function SettingsPage() {
                             transition: 'all 0.15s',
                           }}
                         >
-                          {perm === 'auto' ? 'Auto' : perm === 'first_time' ? 'First Time' : 'Always Ask'}
+                          {t(`dash.settings.perm_${perm}`)}
                         </button>
                       ))}
                     </div>

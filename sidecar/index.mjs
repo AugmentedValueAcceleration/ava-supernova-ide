@@ -2328,6 +2328,7 @@ async function handleInit(data) {
     core.syncMcpTools(toolRegistry);
     followMcpServers(projectRoot ?? cwd);
     toolRegistry.setPermissionMode(config.permissionMode || 'balanced');
+    if (Object.keys(config.categoryPermissions ?? {}).length) toolRegistry.setCategoryPermissions(config.categoryPermissions);
 
     // ── Desktop Automation Mode — Tools live in @ava/core ───────────────
     // The desktop_* and browser_* tool classes are registered by
@@ -4504,10 +4505,12 @@ function handleConfirm(data) {
   if (data.approved && data.alwaysAllowCategory && core.isUserMcpTool(pending.toolName)) {
     void core.McpServers.current().allowTool(pending.toolName, true, pending.args);
   } else if (data.approved && data.alwaysAllowCategory && toolRegistry && pending.toolName) {
-    // "Always Allow" — approve this category for the session
+    // "Always Allow" — approve this category, now and after a restart (the
+    // window saves it, lib/permissions.ts).
     const category = toolRegistry.getCategoryForTool(pending.toolName);
     toolRegistry.approveCategory(category);
     toolRegistry.setCategoryPermission(category, 'auto');
+    emit({ event: 'category_always_allowed', category });
   }
 
   // health_profile_ask — the response is JSON { field, value } or
@@ -4599,6 +4602,8 @@ function handleConfirm(data) {
 }
 
 function handleClear(data) {
+  // A new chat: "First Time" asks once again, as in the extension.
+  toolRegistry?.resetSessionFirstTime();
   // Lane-aware: the Health room clears ONLY its own thread (drop the
   // healthConversation so the next health turn rebuilds it fresh); the main
   // chat is untouched. Default (no surface) clears the main conversation.
@@ -5603,13 +5608,8 @@ rl.on('line', async (line) => {
     case 'set_permission':
       if (toolRegistry && data.mode) {
         toolRegistry.setPermissionMode(data.mode);
+        if (Object.keys(data.categories ?? {}).length) toolRegistry.setCategoryPermissions(data.categories);
         emit({ event: 'info', message: `Permission mode: ${data.mode}` });
-      }
-      break;
-    case 'set_category_permission':
-      if (toolRegistry && data.category && data.permission) {
-        toolRegistry.setCategoryPermission(data.category, data.permission);
-        emit({ event: 'info', message: `Category ${data.category}: ${data.permission}` });
       }
       break;
     case 'get_category_permissions':

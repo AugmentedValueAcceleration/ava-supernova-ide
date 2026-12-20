@@ -23,6 +23,7 @@ import { setLanguage } from './i18n';
 import { restartSidecar } from './sidecar-boot';
 import { getSidecar } from './sidecar';
 import { resolveSidecarModel } from './chat-models';
+import { readPermissions, takeCategoryPermissions } from './permissions';
 
 const opts = { baseDir: BaseDirectory.Home };
 const SETTINGS = '.ava/settings.json';
@@ -106,6 +107,11 @@ const ITEMS: Item[] = [
       lsSet('ava-ide-work-end', h ? String(h.end ?? 17) : null);
     }),
   docItem('preferences', readPrefs, writePrefs),
+  // Each category's own setting. Applied live, so no restart.
+  docItem('category_permissions',
+    () => { const c = readPermissions().categories; return Object.keys(c).length ? c : null; },
+    takeCategoryPermissions,
+    false),
   // Same ids in both apps ('provider:model', or a fleet: auto, supernova…).
   // Switched live, as the room picker does — no restart needed.
   docItem('chat_model',

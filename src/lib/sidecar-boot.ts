@@ -7,6 +7,7 @@
 // it down on navigation. Config is read from localStorage (the same keys the main
 // chat writes), so there's a single source of truth and no drift.
 
+import { readPermissions, saveCategoryPermission } from './permissions';
 import { getSidecar, type SidecarConfig } from './sidecar';
 import { getProviderKeys, PROVIDER_FIELDS, type ProviderField } from './provider-keys';
 import { ensureDataHome } from './data-root';
@@ -51,8 +52,10 @@ export function buildSidecarConfig(): SidecarConfig {
   const mode = ls('ava-ide-chat-mode') || 'work';
   const workStart = Number(ls('ava-ide-work-start')) || 9;
   const workEnd = Number(ls('ava-ide-work-end')) || 17;
-  let savedSettings: { permissionMode?: SidecarConfig['permissionMode']; autoMemory?: boolean } = {};
+  let savedSettings: { autoMemory?: boolean } = {};
   try { savedSettings = JSON.parse(ls('ava-ide-settings') || '{}') ?? {}; } catch { /* defaults */ }
+
+  const permissions = readPermissions();
 
   const localBaseUrl = ls('ava-ide-local-baseurl') || '';
   const localModelName = ls('ava-ide-local-model') || '';
@@ -73,7 +76,8 @@ export function buildSidecarConfig(): SidecarConfig {
     // (she speaks 19 beyond English). Without it the agent defaulted to 'auto' and
     // ignored the operator's pick. Same store the language dropdown writes.
     language: ls('ava-ide-language') || 'auto',
-    permissionMode: savedSettings.permissionMode || 'balanced',
+    permissionMode: permissions.mode,
+    categoryPermissions: permissions.categories,
     // Was always true — the Settings switch never reached Ava.
     autoMemory: savedSettings.autoMemory ?? true,
     workingHours: { start: workStart, end: workEnd },
@@ -105,6 +109,11 @@ function serveMcpKeychain(): void {
         await sc.mcpKeychainReply(id, null, err instanceof Error ? err.message : String(err));
       }
     })();
+  });
+  // "Always allow" on a card: kept, as the extension keeps it.
+  sc.on('category_always_allowed', (ev) => {
+    const { category } = ev as unknown as { category?: string };
+    if (category) saveCategoryPermission(category, 'auto');
   });
   // Signing in to an online MCP server: his browser, through Tauri's opener
   // (never a shell). Core checked the address; checked again here.
