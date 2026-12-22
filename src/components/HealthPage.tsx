@@ -613,6 +613,8 @@ function useBrowseView(): [View, (v: View) => void] {
   return [view, change];
 }
 
+/** Grid / list switch: one 34px box, the same height as the search box, so the
+ *  toolbar lines up. Mirrors the extension's ViewToggle. */
 function ViewToggle({ view, onView }: { view: View; onView: (v: View) => void }) {
   const btn = (v: View, title: string, icon: React.ReactNode) => {
     const active = view === v;
@@ -620,11 +622,10 @@ function ViewToggle({ view, onView }: { view: View; onView: (v: View) => void })
       <button
         type="button" onClick={() => onView(v)} aria-pressed={active} title={title}
         style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28,
-          borderRadius: 6, cursor: 'pointer', transition: 'all 0.12s',
-          border: `1px solid ${active ? 'color-mix(in srgb, var(--accent) 50%, transparent)' : 'color-mix(in srgb, var(--accent) 14%, transparent)'}`,
-          background: active ? 'color-mix(in srgb, var(--accent) 18%, transparent)' : 'transparent',
-          color: active ? '#cdd6f4' : '#6c7086',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', width: 32, height: '100%',
+          borderRadius: 6, cursor: 'pointer', transition: 'all 0.12s', border: 'none',
+          background: active ? 'color-mix(in srgb, var(--accent) 15%, transparent)' : 'transparent',
+          color: active ? 'var(--accent)' : '#6c7086',
         }}
       >
         {icon}
@@ -632,7 +633,11 @@ function ViewToggle({ view, onView }: { view: View; onView: (v: View) => void })
     );
   };
   return (
-    <div style={{ display: 'flex', gap: 4 }}>
+    <div style={{
+      display: 'flex', alignItems: 'center', gap: 2, height: 34, boxSizing: 'border-box', padding: 2, flexShrink: 0,
+      borderRadius: 8, background: 'rgba(12, 8, 20, 0.5)',
+      border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)',
+    }}>
       {btn('grid', 'Grid view', <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="6" height="6" rx="1.2" /><rect x="9" y="1" width="6" height="6" rx="1.2" /><rect x="1" y="9" width="6" height="6" rx="1.2" /><rect x="9" y="9" width="6" height="6" rx="1.2" /></svg>)}
       {btn('list', 'List view', <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="2.5" width="14" height="2.4" rx="1.2" /><rect x="1" y="6.8" width="14" height="2.4" rx="1.2" /><rect x="1" y="11.1" width="14" height="2.4" rx="1.2" /></svg>)}
     </div>
@@ -642,9 +647,9 @@ function ViewToggle({ view, onView }: { view: View; onView: (v: View) => void })
 /** Toolbar row: search (flex) + the grid/list toggle. */
 function BrowseToolbar({ search, onSearch, placeholder, view, onView }: { search: string; onSearch: (v: string) => void; placeholder: string; view: View; onView: (v: View) => void }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      <div style={{ flex: 1 }}><SearchInput value={search} onChange={onSearch} placeholder={placeholder} /></div>
-      <div style={{ marginBottom: 12 }}><ViewToggle view={view} onView={onView} /></div>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+      <div style={{ flex: 1 }}><SearchInput value={search} onChange={onSearch} placeholder={placeholder} flush /></div>
+      <ViewToggle view={view} onView={onView} />
     </div>
   );
 }
@@ -844,7 +849,7 @@ function LoadError({ noun, onRetry }: { noun: string; onRetry: () => void }) {
   );
 }
 
-function SearchInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+function SearchInput({ value, onChange, placeholder, flush }: { value: string; onChange: (v: string) => void; placeholder: string; flush?: boolean }) {
   return (
     <input
       type="search"
@@ -852,8 +857,8 @@ function SearchInput({ value, onChange, placeholder }: { value: string; onChange
       onChange={e => onChange(e.target.value)}
       placeholder={placeholder}
       style={{
-        width: '100%', boxSizing: 'border-box', marginBottom: 12,
-        padding: '8px 12px', fontSize: 12,
+        width: '100%', boxSizing: 'border-box', marginBottom: flush ? 0 : 12,
+        height: 34, padding: '8px 12px', fontSize: 12,
         background: 'rgba(12, 8, 20, 0.5)', color: '#cdd6f4',
         border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)', borderRadius: 8, outline: 'none',
       }}
