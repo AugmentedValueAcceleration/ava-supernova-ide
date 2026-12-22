@@ -266,6 +266,13 @@ export interface HealthTaxonomyCollection {
   sort_order: number;
 }
 
+/** One everyday recipe shelf (core RECIPE_SHELVES) and how many recipes
+ *  it holds. Every shelf is shown, even at 0. */
+export interface HealthRecipeShelfCount {
+  slug: string;
+  count: number;
+}
+
 export interface HealthTaxonomies {
   allergens: HealthTaxonomyAllergen[];
   contraindications: HealthTaxonomyContraindication[];
@@ -273,6 +280,8 @@ export interface HealthTaxonomies {
   diets: HealthTaxonomyDiet[];
   dietary_flags: HealthTaxonomyDietaryFlag[];
   collections: HealthTaxonomyCollection[];
+  /** Absent from servers older than the shelves (21 Dec 2026). */
+  recipe_shelves?: HealthRecipeShelfCount[];
 }
 
 // ── Fetch helper ──────────────────────────────────────────────────────────
@@ -371,6 +380,8 @@ export interface RecipeListParams {
   flags?: string[];
   cuisines?: string[];
   maxTime?: number;
+  /** One everyday shelf (core RECIPE_SHELVES): 'quick' | 'budget' | 'freezer'. */
+  shelf?: string;
   sort?: 'curated' | 'name';
   q?: string;
 }
@@ -393,6 +404,7 @@ export async function loadRecipes(
   if (p.flags?.length) params.set('flag', p.flags.join(','));
   if (p.cuisines?.length) params.set('cuisine', p.cuisines.join(','));
   if (p.maxTime != null) params.set('max_time', String(p.maxTime));
+  if (p.shelf) params.set('shelf', p.shelf);
   if (p.sort) params.set('sort', p.sort);
   if (p.q && p.q.trim()) params.set('q', p.q.trim());
   { const l = getLocale(); if (l && l !== 'en') params.set('locale', l); }
@@ -436,6 +448,7 @@ export async function loadTaxonomies(): Promise<HealthTaxonomies> {
     diets: raw.diets ?? [],
     dietary_flags: raw.dietary_flags ?? [],
     collections: raw.collections ?? [],
+    recipe_shelves: raw.recipe_shelves ?? [],
   };
 }
 

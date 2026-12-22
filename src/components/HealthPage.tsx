@@ -17,7 +17,9 @@ import {
   type HealthWorkoutType,
   loadTaxonomies,
   type HealthTaxonomies,
+  type HealthRecipeShelfCount,
 } from '../lib/health-catalog';
+import { RECIPE_SHELVES } from '@ava/core/health/recipe-shelves';
 import {
   loadHealthProfile,
   saveHealthProfile,
@@ -334,6 +336,9 @@ function RecipesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFitP
   const [cuisines, setCuisines] = useState<Set<string>>(new Set());
   const [maxTime, setMaxTime] = useState<number | null>(null);
   const [sort, setSort] = useState<'curated' | 'name'>('curated');
+  // One everyday shelf (30-minute meals, budget, freezer-friendly), or none.
+  // The rule lives in core RECIPE_SHELVES and is applied by the server.
+  const [shelf, setShelf] = useState<string | null>(null);
   const [tax, setTax] = useState<HealthTaxonomies | null>(null);
   const [view, setView] = useBrowseView();
   const [search, setSearch] = useState('');
@@ -362,6 +367,7 @@ function RecipesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFitP
         flags: flags.size ? [...flags] : undefined,
         cuisines: cuisines.size ? [...cuisines] : undefined,
         maxTime: maxTime ?? undefined,
+        shelf: shelf ?? undefined,
         sort: sort === 'curated' ? undefined : sort,
         q: search.trim() || undefined,
       });
@@ -375,13 +381,13 @@ function RecipesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFitP
     } finally {
       setLoading(false);
     }
-  }, [course, collections, diets, flags, cuisines, maxTime, sort, search]);
+  }, [course, collections, diets, flags, cuisines, maxTime, shelf, sort, search]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void fetchPage(0); }, search ? 300 : 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [course, collections, diets, flags, cuisines, maxTime, sort, search]);
+  }, [course, collections, diets, flags, cuisines, maxTime, shelf, sort, search]);
 
   // Each page is checked against their rules on this machine; preferences
   // (likes, dislikes, cuisines) only change the order.
@@ -395,8 +401,8 @@ function RecipesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFitP
     if (next.has(slug)) next.delete(slug); else next.add(slug);
     setSet(next);
   };
-  const tier2Count = collections.size + diets.size + flags.size + cuisines.size + (maxTime != null ? 1 : 0) + (sort !== 'curated' ? 1 : 0);
-  const clearAll = () => { setCollections(new Set()); setDiets(new Set()); setFlags(new Set()); setCuisines(new Set()); setMaxTime(null); setSort('curated'); };
+  const tier2Count = collections.size + diets.size + flags.size + cuisines.size + (maxTime != null ? 1 : 0) + (shelf ? 1 : 0) + (sort !== 'curated' ? 1 : 0);
+  const clearAll = () => { setCollections(new Set()); setDiets(new Set()); setFlags(new Set()); setCuisines(new Set()); setMaxTime(null); setShelf(null); setSort('curated'); };
 
   // Detail opens as a full page in place of the grid (not an overlay).
   if (modalSlug) {
@@ -406,6 +412,8 @@ function RecipesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFitP
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%' }}>
       <BrowseToolbar search={search} onSearch={setSearch} placeholder={t('health.browse.search_recipes_placeholder')} view={view} onView={setView} />
+
+      <RecipeShelfRow shelves={tax?.recipe_shelves} active={shelf} onShelf={(s) => { setCourse('all'); setShelf(s); }} />
 
       {/* Course — the meal-type tabs (single-select), kept inline. */}
       <FilterRow>
@@ -478,6 +486,46 @@ function RecipesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFitP
  *  overlay. Opaque popover (solid bg, not the translucent card token); closes
  *  on outside-click or Escape. `valueLabel` shows a single value (time / sort)
  *  instead of a selected count. */
+/** The everyday ways in: 30-minute meals, budget meals, freezer-friendly
+ *  (core RECIPE_SHELVES; 21 Dec 2026). Always shown, with its count.
+ *  Click again to leave the shelf.
+ *  Mirrors the extension's RecipeShelfRow exactly. */
+function RecipeShelfRow({ shelves, active, onShelf }: {
+  shelves?: HealthRecipeShelfCount[];
+  active: string | null;
+  onShelf: (slug: string | null) => void;
+}) {
+  // Every shelf, always, even at 0 (his call, 22 Dec 2026). The count is
+  // left off only when the server is too old to send one.
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+      {RECIPE_SHELVES.map((sh) => {
+        const on = active === sh.slug;
+        const count = shelves?.find((c) => c.slug === sh.slug)?.count;
+        return (
+          <button
+            key={sh.slug}
+            type="button"
+            onClick={() => onShelf(on ? null : sh.slug)}
+            title={t(`health.browse.shelf.${sh.slug}_hint`)}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer',
+              padding: '4px 11px', fontSize: 11, fontWeight: 500, borderRadius: 999,
+              border: `1px solid ${on ? 'var(--accent)' : '#313244'}`,
+              background: on ? 'color-mix(in srgb, var(--accent) 15%, transparent)' : 'transparent',
+              color: on ? '#c084fc' : '#6c7086',
+            }}
+          >
+            <span aria-hidden>{sh.emoji}</span>
+            {t(`health.browse.shelf.${sh.slug}`)}
+            {count != null && <span style={{ opacity: 0.6 }}>{count}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function RecipeFilterDropdown({ label, options, selected, onToggle, valueLabel }: {
   label: string;
   options: { slug: string; name: string }[];
