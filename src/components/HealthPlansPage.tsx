@@ -44,8 +44,12 @@ import { DuplicateSheet } from './DuplicateSheet';
 import { AssistSheet, askForDay, type DayProposal } from './AssistSheet';
 import { StartersSheet } from './StartersSheet';
 import { FitMark, PickNotice, usePickCheck, type PickedItem } from './LibraryFit';
-import { notesAfterSwap } from '@ava/core/health/library-fit';
+import { notesAfterSwap, orderByPreference } from '@ava/core/health/library-fit';
 import { loadHealthProfile, saveHealthProfile, type HealthProfile } from '../lib/health-store';
+import { LibraryWaysIn, useWaysIn } from './LibraryWaysIn';
+import { searchFor, orderExercises, type LibrarySearch, type WaysIn } from '@ava/core/health/ways-in';
+import { EXERCISE_WORKOUT_TYPES } from '@ava/core/health/exercise-shelves';
+import { placeExercises, type RolesBySlug } from '@ava/core/health/session-roles';
 import { PlanWizard, type SafetyVerdict } from './PlanWizard';
 import { healthRoomPlanDirective } from '../../../core/dist/health/room-directives.js';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
@@ -71,10 +75,10 @@ const PANEL_BG = 'linear-gradient(135deg,#100d1a,#181327)';
 const PICKER_PAGE_SIZE = 24;
 // 'warmup' / 'cooldown' are session roles (the host sends them as session_role):
 // every training day has both, so the picker can find them directly.
-const EXERCISE_CATEGORIES = ['warmup', 'strength', 'hypertrophy', 'conditioning', 'mobility', 'hybrid', 'yoga', 'pilates', 'running', 'cycling', 'recovery', 'hiit', 'cooldown'];
+const EXERCISE_CATEGORIES = ['warmup', ...EXERCISE_WORKOUT_TYPES, 'cooldown'];
 const RECIPE_CATEGORIES = ['breakfast', 'starter', 'main', 'side', 'dessert', 'snack', 'beverage', 'sauce', 'bread'];
 
-type PlanSearch = (o: { q: string; offset: number; category: string | null }) => void;
+type PlanSearch = (o: LibrarySearch) => void;
 
 // ── Shared styles ─────────────────────────────────────────────────────
 const inputStyle: CSSProperties = {
@@ -266,7 +270,7 @@ export default function HealthPlansPage({ onOpenShopping, seed: seedIn = null }:
     const seq = exSeq.current;
     setSearching(true);
     try {
-      const { exercises, total } = await loadExercises({ q: o.q, offset: o.offset, workoutType: o.category ?? undefined, limit: PICKER_PAGE_SIZE });
+      const { exercises, total } = await loadExercises({ q: o.q, offset: o.offset, workoutType: o.category ?? undefined, bodyPart: o.bodyPart ?? undefined, shelf: o.shelf ?? undefined, limit: PICKER_PAGE_SIZE });
       if (seq === exSeq.current) { setExerciseResults(exercises); setExerciseTotal(total); }
     } catch {
       if (seq === exSeq.current) { setExerciseResults([]); setExerciseTotal(0); }
@@ -279,7 +283,7 @@ export default function HealthPlansPage({ onOpenShopping, seed: seedIn = null }:
     const seq = recSeq.current;
     setSearching(true);
     try {
-      const { recipes, total } = await loadRecipes({ q: o.q, offset: o.offset, course: o.category ?? undefined, limit: PICKER_PAGE_SIZE });
+      const { recipes, total } = await loadRecipes({ q: o.q, offset: o.offset, course: o.category ?? undefined, shelf: o.shelf ?? undefined, cuisines: o.cuisines, limit: PICKER_PAGE_SIZE });
       if (seq === recSeq.current) { setRecipeResults(recipes); setRecipeTotal(total); }
     } catch {
       if (seq === recSeq.current) { setRecipeResults([]); setRecipeTotal(0); }
@@ -737,13 +741,13 @@ function HealthDayView({ dateKey, onClose, onNewPlan, onSavePlan, onOpenShopping
   const recSeq = useRef(0);
   const searchExercises = useCallback<PlanSearch>(async (o) => {
     exSeq.current += 1; const seq = exSeq.current; setSearching(true);
-    try { const { exercises } = await loadExercises({ q: o.q, offset: o.offset, workoutType: o.category ?? undefined, limit: PICKER_PAGE_SIZE }); if (seq === exSeq.current) setExResults(exercises); }
+    try { const { exercises } = await loadExercises({ q: o.q, offset: o.offset, workoutType: o.category ?? undefined, bodyPart: o.bodyPart ?? undefined, shelf: o.shelf ?? undefined, limit: PICKER_PAGE_SIZE }); if (seq === exSeq.current) setExResults(exercises); }
     catch { if (seq === exSeq.current) setExResults([]); }
     finally { if (seq === exSeq.current) setSearching(false); }
   }, []);
   const searchRecipes = useCallback<PlanSearch>(async (o) => {
     recSeq.current += 1; const seq = recSeq.current; setSearching(true);
-    try { const { recipes } = await loadRecipes({ q: o.q, offset: o.offset, course: o.category ?? undefined, limit: PICKER_PAGE_SIZE }); if (seq === recSeq.current) setRecResults(recipes); }
+    try { const { recipes } = await loadRecipes({ q: o.q, offset: o.offset, course: o.category ?? undefined, shelf: o.shelf ?? undefined, cuisines: o.cuisines, limit: PICKER_PAGE_SIZE }); if (seq === recSeq.current) setRecResults(recipes); }
     catch { if (seq === recSeq.current) setRecResults([]); }
     finally { if (seq === recSeq.current) setSearching(false); }
   }, []);
@@ -765,7 +769,7 @@ function HealthDayView({ dateKey, onClose, onNewPlan, onSavePlan, onOpenShopping
     const { kind, mode, planId, dayIndex, itemId } = inlineSearch;
     if (kind === 'exercise') {
       loadExerciseDetail(it.slug).then(d => { if (d) setExerciseDetails(prev => ({ ...prev, [it.slug]: d })); }).catch(() => {});
-      if (mode === 'add') updatePlanDay(planId, dayIndex, day => ({ ...day, kind: day.kind === 'rest' ? 'training' : day.kind, training: [...day.training, { ...emptyExercise(), ref: { kind: 'exercise', slug: it.slug }, name: it.name, notes: it.caution }] }));
+      if (mode === 'add') updatePlanDay(planId, dayIndex, day => ({ ...day, kind: day.kind === 'rest' ? 'training' : day.kind, training: placeExercises(day.training, [{ ...emptyExercise(), ref: { kind: 'exercise', slug: it.slug }, name: it.name, notes: it.caution }], rolesFor([it], exerciseDetails)) }));
       else if (itemId) updatePlanDay(planId, dayIndex, day => ({ ...day, training: day.training.map(e => (e.id === itemId ? { ...e, ref: { kind: 'exercise', slug: it.slug }, name: it.name, notes: notesAfterSwap(e.notes, it.caution) } : e)) }));
     } else {
       loadRecipeDetail(it.slug).then(d => { if (d) setRecipeDetails(prev => ({ ...prev, [it.slug]: d })); }).catch(() => {});
@@ -1166,6 +1170,7 @@ function HealthDayView({ dateKey, onClose, onNewPlan, onSavePlan, onOpenShopping
                     searching={searching}
                     onSearch={inlineSearch.kind === 'exercise' ? searchExercises : searchRecipes}
                     onPick={handleInlinePick}
+                    profile={profile}
                     onClose={() => setInlineSearch(null)}
                   />
                 )}
@@ -1349,9 +1354,21 @@ function AgendaCardInner({ item, icon, accent }: { item: DayAgendaItem; icon: st
   );
 }
 
+/** The Warm up and Cool down chips say what a move is before its page has loaded. */
+const roleOfChip = (category: string | null): PickedItem['role'] => (category === 'warmup' || category === 'cooldown' ? category : null);
+
+/** Which moves are warm-ups and cool-downs: the chip each was picked under, and the library. */
+function rolesFor(items: Array<PickedItem | null>, details: Record<string, HealthExerciseDetail>): RolesBySlug {
+  const out: RolesBySlug = {};
+  for (const [slug, d] of Object.entries(details)) out[slug] = d.session_role ?? null;
+  for (const it of items) if (it?.role) out[it.slug] = it.role;
+  return out;
+}
+
 /** Compact catalogue search that drops INLINE inside a section (no overlay).
  *  Picking a result adds it / swaps it in place. */
-function InlineCatalogSearch({ kind, mode, accent, results, searching, onSearch, onPick, onClose }: {
+function InlineCatalogSearch({ kind, mode, accent, results, searching, onSearch, onPick, onClose, profile }: {
+  profile: HealthProfile | null;
   kind: 'exercise' | 'recipe';
   mode: 'add' | 'swap';
   accent: string;
@@ -1363,11 +1380,14 @@ function InlineCatalogSearch({ kind, mode, accent, results, searching, onSearch,
 }) {
   const [query, setQuery] = useState('');
   const pick = usePickCheck(kind, results.map(r => r.slug));
+  // A swap of an exercise opens on everything: it may be a warm-up going out.
+  const { ways, setWays } = useWaysIn(kind, profile, query, kind === 'recipe' || mode === 'add');
   useEffect(() => {
-    const tmr = window.setTimeout(() => onSearch({ q: query.trim(), offset: 0, category: null }), query ? 300 : 0);
+    const tmr = window.setTimeout(() => onSearch(searchFor(ways, profile, { q: query, offset: 0 })), query ? 300 : 0);
     return () => clearTimeout(tmr);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [query, ways]);
+  const ordered = kind === 'exercise' ? orderExercises(results, profile) : orderByPreference(results, profile);
   const icon = kind === 'exercise' ? '🏋' : '🍽';
   return (
     <div style={{ marginBottom: 8, borderRadius: 10, border: '1px solid color-mix(in srgb, var(--accent) 30%, transparent)', background: 'color-mix(in srgb, var(--accent) 5%, transparent)', padding: 8 }}>
@@ -1377,6 +1397,9 @@ function InlineCatalogSearch({ kind, mode, accent, results, searching, onSearch,
           style={{ ...inputStyle, flex: 1 }} />
         <button type="button" onClick={onClose} aria-label={t('health.plans.cancel')} style={{ flexShrink: 0, border: 'none', background: 'transparent', padding: '4px 6px', color: MUTED, cursor: 'pointer' }}>✕</button>
       </div>
+      <div style={{ marginBottom: 8 }}>
+        <LibraryWaysIn kind={kind} ways={ways} onChange={setWays} profile={profile} total={results.length} loading={searching} categories={kind === 'exercise' ? EXERCISE_CATEGORIES : RECIPE_CATEGORIES} tucked />
+      </div>
       {(pick.notice || pick.unverified.length > 0) && <div style={{ marginBottom: 8 }}><PickNotice notice={pick.notice} unverified={pick.unverified} /></div>}
       <div style={{ maxHeight: 230, overflowY: 'auto' }}>
         {searching && results.length === 0 ? (
@@ -1385,12 +1408,12 @@ function InlineCatalogSearch({ kind, mode, accent, results, searching, onSearch,
           <div style={{ padding: '20px 0', textAlign: 'center', fontSize: 11, color: MUTED }}>{kind === 'exercise' ? t('health.plans.picker.no_exercises') : t('health.plans.picker.no_recipes')}</div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))', gap: 6 }}>
-            {results.map(r => {
+            {ordered.map(r => {
               const slug = (r as HealthExerciseSummary | HealthRecipeSummary).slug;
               const name = (r as HealthExerciseSummary | HealthRecipeSummary).name;
               const thumb = kind === 'exercise' ? ((r as HealthExerciseSummary).thumbnail_url ?? null) : ((r as HealthRecipeSummary).hero_image_url ?? null);
               return (
-                <button key={slug} type="button" onClick={() => { const it = pick.tryPick(slug, name); if (it) onPick(it); }}
+                <button key={slug} type="button" onClick={() => { const it = pick.tryPick(slug, name); if (it) onPick({ ...it, role: roleOfChip(ways.category) }); }}
                   style={{ display: 'flex', alignItems: 'center', gap: 10, borderRadius: 8, border: `1px solid ${BORDER}`, background: 'rgba(255,255,255,0.015)', padding: 6, textAlign: 'left', cursor: 'pointer' }}>
                   <div style={{ position: 'relative', height: 36, width: 36, flexShrink: 0, overflow: 'hidden', borderRadius: 6, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)' }}>
                     {thumb
@@ -1514,6 +1537,9 @@ function PlanBuilder(props: {
   const [selectedDay, setSelectedDay] = useState(1);
   const [confirming, setConfirming] = useState(false);
   const [picker, setPicker] = useState<'exercise' | 'recipe' | null>(null);
+  // For the picker's ways in; read each time it opens, in case Ava saved something new.
+  const [healthProfile, setHealthProfile] = useState<HealthProfile | null>(null);
+  useEffect(() => { if (picker) loadHealthProfile().then(setHealthProfile).catch(() => setHealthProfile(null)); }, [picker]);
   const saveTimer = useRef<number | undefined>(undefined);
   const prefilled = useRef<Set<string>>(new Set());
 
@@ -1594,7 +1620,7 @@ function PlanBuilder(props: {
     const added: HealthPlanExercise[] = items.map(it =>
       it ? { ...emptyExercise(), ref: { kind: 'exercise', slug: it.slug }, name: it.name, notes: it.caution } : emptyExercise());
     for (const it of items) if (it) onLoadExerciseDetail(it.slug);
-    upsertDay({ ...day, kind: day.kind === 'rest' ? 'training' : day.kind, training: [...day.training, ...added] });
+    upsertDay({ ...day, kind: day.kind === 'rest' ? 'training' : day.kind, training: placeExercises(day.training, added, rolesFor(items, props.exerciseDetails)) });
     setPicker(null);
   };
   const addMeals = (items: Array<PickedItem | null>) => {
@@ -1618,6 +1644,7 @@ function PlanBuilder(props: {
         onSearch={picker === 'exercise' ? props.onSearchExercises : props.onSearchRecipes}
         onConfirm={(items) => { if (picker === 'exercise') addExercises(items); else addMeals(items); }}
         onClose={() => setPicker(null)}
+        profile={healthProfile}
       />
     );
   }
@@ -2265,7 +2292,8 @@ function TextField({ label, value, placeholder, onChange }: {
 }
 
 // ── Catalogue picker — fills the overlay, categories + pagination ─────
-function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfirm, onClose }: {
+function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfirm, onClose, profile }: {
+  profile: HealthProfile | null;
   kind: 'exercise' | 'recipe';
   results: Array<HealthExerciseSummary | HealthRecipeSummary>;
   total: number;
@@ -2275,26 +2303,28 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<string | null>(null);
+  // Shelves, body parts, goals and "Close to home", opening on what suits them.
+  const { ways, setWays } = useWaysIn(kind, profile, query);
   const [page, setPage] = useState(0);
-  const [picked, setPicked] = useState<Map<string, { slug: string; name: string }>>(new Map());
+  const [picked, setPicked] = useState<Map<string, { slug: string; name: string; role: PickedItem['role'] }>>(new Map());
   const isEx = kind === 'exercise';
   const pick = usePickCheck(kind, results.map(r => r.slug));
   const categories = kind === 'exercise' ? EXERCISE_CATEGORIES : RECIPE_CATEGORIES;
 
   useEffect(() => {
-    const timer = window.setTimeout(() => onSearch({ q: query.trim(), offset: page * PICKER_PAGE_SIZE, category }), query ? 300 : 0);
+    const timer = window.setTimeout(() => onSearch(searchFor(ways, profile, { q: query, offset: page * PICKER_PAGE_SIZE })), query ? 300 : 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, category, page]);
+  }, [query, ways, page]);
+  const ordered = isEx ? orderExercises(results, profile) : orderByPreference(results, profile);
 
   const changeQuery = (v: string) => { setQuery(v); setPage(0); };
-  const changeCategory = (c: string | null) => { setCategory(c); setPage(0); };
+  const changeWays = (w: WaysIn) => { setWays(w); setPage(0); };
   const toggle = (slug: string, name: string) => {
     if (!picked.has(slug) && !pick.tryPick(slug, name)) return;
     setPicked(prev => {
       const next = new Map(prev);
-      if (next.has(slug)) next.delete(slug); else next.set(slug, { slug, name });
+      if (next.has(slug)) next.delete(slug); else next.set(slug, { slug, name, role: roleOfChip(ways.category) });
       return next;
     });
   };
@@ -2308,7 +2338,7 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
         if (pick.fitOf(p.slug)?.verdict === 'blocked') setPicked(prev => { const next = new Map(prev); next.delete(p.slug); return next; });
         return;
       }
-      ok.push(it);
+      ok.push({ ...it, role: p.role });
     }
     onConfirm(ok);
   };
@@ -2325,16 +2355,6 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
   };
   const imageUrl = (r: HealthExerciseSummary | HealthRecipeSummary): string | null =>
     kind === 'exercise' ? ((r as HealthExerciseSummary).thumbnail_url ?? null) : ((r as HealthRecipeSummary).hero_image_url ?? null);
-
-  const chip = (label: string, value: string | null) => {
-    const on = category === value;
-    return (
-      <button key={label} type="button" onClick={() => changeCategory(value)} style={{
-        borderRadius: 9999, padding: '2px 10px', fontSize: 10, fontWeight: 500, textTransform: 'capitalize', cursor: 'pointer',
-        border: `1px solid ${on ? ACCENT : BORDER}`, background: on ? 'color-mix(in srgb, var(--accent) 15%, transparent)' : 'transparent', color: on ? ACCENT : MUTED,
-      }}>{label}</button>
-    );
-  };
 
   const lastPage = Math.max(0, Math.ceil(total / PICKER_PAGE_SIZE) - 1);
   const fromN = total === 0 ? 0 : page * PICKER_PAGE_SIZE + 1;
@@ -2354,10 +2374,7 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderBottom: `1px solid ${BORDER_SOFT}`, padding: '12px 24px' }}>
         <input autoFocus value={query} onChange={e => changeQuery(e.target.value)} placeholder={isEx ? t('health.plans.picker.search_exercises') : t('health.plans.picker.search_recipes')} style={{ ...inputStyle, width: '100%' }} />
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {chip(t('health.plans.all'), null)}
-          {categories.map(c => chip(c === 'warmup' || c === 'cooldown' ? t(`health.browse.role.${c}`) : c, c))}
-        </div>
+        <LibraryWaysIn kind={kind} ways={ways} onChange={changeWays} profile={profile} total={total} loading={searching} categories={categories} />
         <PickNotice notice={pick.notice} unverified={pick.unverified} />
       </div>
 
@@ -2370,7 +2387,7 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(160px,1fr))', gap: 8 }}>
-            {results.map(r => {
+            {ordered.map(r => {
               const on = picked.has(r.slug);
               const sub = subtitle(r);
               const img = imageUrl(r);

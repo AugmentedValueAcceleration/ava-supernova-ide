@@ -58,7 +58,7 @@ export function useLibraryFit() {
 }
 
 /** One library item chosen for a plan; `caution` goes into its notes. */
-export type PickedItem = { slug: string; name: string; caution: string | null };
+export type PickedItem = { slug: string; name: string; caution: string | null; role?: 'warmup' | 'cooldown' | null };
 
 /**
  * Checks library items against their hard rules before a hand edit puts them
