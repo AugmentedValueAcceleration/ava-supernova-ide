@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { t } from '../lib/i18n';
 import { loadCuratedPlans, loadCuratedPlan } from '../lib/curated-plans';
-import { orderForProfile } from '@ava/core/health/starters';
+import { orderForProfile, cardLabelKeys } from '@ava/core/health/starters';
 import { planRefs, starterFit } from '@ava/core/health/library-fit';
 import { useLibraryFit, StarterFitLine } from './LibraryFit';
+import { durationLabel } from './StartersSheet';
 import type { CuratedPlanSummary } from '@ava/core/health/starters';
 import type { HealthProfile } from '../lib/health-store';
 
@@ -18,7 +19,7 @@ import type { HealthProfile } from '../lib/health-store';
  * Recipes browse. Exercises browse. Courses have shelves. Plans — the biggest
  * thing we hand anyone — had no front door.
  *
- * Ordered by the reader's stated goal rather than shown as a flat wall, and NOT
+ * Ordered by the reader's goals, focus, level and kit rather than shown as a flat wall, and NOT
  * filtered by it: the week someone needs may be the one they would not have
  * gone looking for. Same rule the sheet uses, from the same shared function.
  *
@@ -45,7 +46,7 @@ export function StarterShelf({
   }, []);
 
   const ordered = useMemo(
-    () => orderForProfile(plans, profile?.goals?.primary ?? null),
+    () => orderForProfile(plans, profile),
     [plans, profile],
   );
 
@@ -126,7 +127,8 @@ export function StarterShelf({
                 {fit.rules && refs[p.id] && <StarterFitLine fit={starterFit(refs[p.id], fit.state)} />}
                 <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
                   {[
-                    `${p.duration_days}d`,
+                    ...cardLabelKeys(p).map((k) => t(k)),
+                    durationLabel(p.duration_days),
                     p.days_per_week ? `${p.days_per_week}/wk` : null,
                     p.minutes_per_session ? `${p.minutes_per_session} min` : null,
                   ].filter(Boolean).map(bit => (

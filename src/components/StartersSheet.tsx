@@ -11,7 +11,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  planFromCurated, orderForProfile, shapeOf, weekdayNumbers,
+  planFromCurated, orderForProfile, cardLabelKeys, firstSessionDates, shapeOf, weekdayNumbers,
   type CuratedPlanSummary, type CuratedPlanDetail,
 } from '@ava/core/health/starters';
 import { loadCuratedPlans, loadCuratedPlan, reportCuratedStart } from '../lib/curated-plans';
@@ -21,6 +21,7 @@ import type { HealthProfile } from '../lib/health-store';
 import { t, tt } from '../lib/i18n';
 import { startCheck, withoutLeftOut, planRefs } from '@ava/core/health/library-fit';
 import { useLibraryFit } from './LibraryFit';
+import { equipmentLabel } from '../../../core/dist/health/profile-fields.js';
 
 const ACCENT = 'var(--accent)';
 const TEXT = '#cdd6f4';
@@ -30,7 +31,7 @@ const BORDER = 'color-mix(in srgb, var(--accent) 14%, transparent)';
 // Mirrors the extension's exactly. A one-day plan is a SINGLE SESSION, not a
 // short plan and not an authoring mistake — it is a deliberate shape on the
 // shelf, and labelling it "1 days" would read as a bug in the data.
-function durationLabel(days: number): string {
+export function durationLabel(days: number): string {
   if (days === 1) return t('health.starters.single_session');
   if (days === 7) return t('health.starters.one_week');
   return `${days} ${t('health.starters.days')}`;
@@ -99,11 +100,11 @@ export function StartersSheet({ profile, onStart, onClose, initialOpenId = null 
     return () => { cancelled = true; };
   }, [openId]);
 
-  // Their stated goal first — NOT a filter. Somebody whose profile says muscle
+  // Their goals, focus, level and kit first — NOT a filter. Somebody whose profile says muscle
   // gain should still see the recovery week, because the reason they need it
   // may be the reason they stopped training.
   const ordered = useMemo(
-    () => orderForProfile(plans, profile?.goals?.primary ?? null, profile?.goals?.secondary ?? null),
+    () => orderForProfile(plans, profile),
     [plans, profile],
   );
 
@@ -181,6 +182,7 @@ export function StartersSheet({ profile, onStart, onClose, initialOpenId = null 
               {p.summary && <span style={{ display: 'block', marginTop: 2, fontSize: 11, lineHeight: 1.5, color: MUTED }}>{p.summary}</span>}
               <span style={{ display: 'block', marginTop: 4, fontSize: 10, color: MUTED }}>
                 {[
+                  ...cardLabelKeys(p).map((k) => t(k)),
                   durationLabel(p.duration_days),
                   p.days_per_week ? `${p.days_per_week}/wk` : null,
                   p.minutes_per_session ? `${p.minutes_per_session} ${t('health.starters.minutes')}` : null,
@@ -246,20 +248,7 @@ export function StarterDetailBody({
   useEffect(() => {
     if (!sessions.length) return;
     setPinned(new Set());
-    const seeded: Record<number, string> = {};
-    let cursor = today;
-    for (const d of sessions) {
-      if (weekdays.length) {
-        let guard = 0;
-        while (guard < 14 && !weekdays.includes(new Date(`${cursor}T00:00:00`).getDay())) {
-          cursor = addDays(cursor, 1);
-          guard++;
-        }
-      }
-      seeded[d.day_index] = cursor;
-      cursor = addDays(cursor, 1);
-    }
-    setDates(seeded);
+    setDates(firstSessionDates(sessions, today, weekdays));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open?.id, sessions.length]);
 
@@ -305,8 +294,16 @@ export function StarterDetailBody({
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* The plan's own name and line, as in the extension: in page, nothing else says which plan this is. */}
+          <header>
+            <h2 style={{ margin: 0, fontSize: 22, fontWeight: 300, lineHeight: 1.25, color: TEXT }}>{open.title}</h2>
+            {open.summary && <p style={{ margin: '6px 0 0', fontSize: 12, lineHeight: 1.6, color: TEXT }}>{open.summary}</p>}
+            {open.goal && <div style={{ marginTop: 8, fontSize: 10, fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.3em', color: ACCENT }}>{open.goal.replace(/_/g, ' ')}</div>}
+          </header>
+
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {[
+              ...cardLabelKeys(open).map((k) => t(k)),
               durationLabel(open.duration_days),
               shape ? `${shape.training} ${t('health.starters.sessions')}` : null,
               shape && shape.rest > 0 ? `${shape.rest} ${t('health.starters.rest_days')}` : null,
@@ -316,14 +313,16 @@ export function StarterDetailBody({
             ))}
           </div>
 
-          {open.description && (
-            <p style={{ margin: 0, fontSize: 12, lineHeight: 1.6, color: TEXT }}>{open.description}</p>
+          {(open.description || shape) && (
+            <p style={{ margin: 0, fontSize: 12, lineHeight: 1.6, color: TEXT }}>
+              {open.description || t('health.starters.shape_summary', { sessions: shape!.training, exercises: shape!.exercises, days: open.duration_days })}
+            </p>
           )}
 
           <div>
             <div style={{ marginBottom: 4, fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.12em', color: MUTED }}>{t('health.starters.equipment')}</div>
             <p style={{ margin: 0, fontSize: 12, color: TEXT }}>
-              {open.equipment.length ? open.equipment.join(', ') : t('health.starters.no_equipment')}
+              {open.equipment.length ? open.equipment.map((s) => equipmentLabel(s, t)).join(', ') : t('health.starters.no_equipment')}
             </p>
           </div>
 

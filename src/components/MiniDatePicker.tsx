@@ -153,7 +153,7 @@ export function DateField({
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
-        style={{ ...style, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, cursor: 'pointer', textAlign: 'left' }}
+        style={{ background: 'rgba(12, 8, 20, 0.6)', border: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)', borderRadius: 6, padding: '4px 8px', fontSize: 12, ...style, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, cursor: 'pointer', textAlign: 'left' }}
       >
         <span style={{ color: value ? '#cdd6f4' : '#6c7086' }}>{pretty}</span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6c7086" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
