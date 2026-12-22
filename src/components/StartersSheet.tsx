@@ -18,7 +18,9 @@ import { loadCuratedPlans, loadCuratedPlan, reportCuratedStart } from '../lib/cu
 import { DateField } from './MiniDatePicker';
 import type { HealthPlan } from '../lib/health-plans-store';
 import type { HealthProfile } from '../lib/health-store';
-import { t } from '../lib/i18n';
+import { t, tt } from '../lib/i18n';
+import { startCheck, withoutLeftOut, planRefs } from '@ava/core/health/library-fit';
+import { useLibraryFit } from './LibraryFit';
 
 const ACCENT = 'var(--accent)';
 const TEXT = '#cdd6f4';
@@ -136,10 +138,10 @@ export function StartersSheet({ profile, onStart, onClose, initialOpenId = null 
           detailLoading={detailLoading}
           profile={profile}
           starting={starting}
-          onStart={(placements) => {
+          onStart={(placements, fitted) => {
             if (!open || starting) return;
             setStarting(true);
-            const plan = planFromCurated(open, {
+            const plan = planFromCurated(fitted, {
               id: `plan${Date.now()}${Math.floor(Math.random() * 1000)}`,
               startDate: placements[0]?.date ?? localYmd(new Date()),
               placements,
@@ -209,10 +211,20 @@ export function StarterDetailBody({
   profile: HealthProfile | null;
   starting: boolean;
   /** A date for every session, in template order. Rest is derived from the
-   *  gaps, so it is not passed. */
-  onStart: (placements: Array<{ day_index: number; date: string }>) => void;
+   *  gaps, so it is not passed. `fitted` is the plan without what breaks
+   *  their rules: build from that, never from the original. */
+  onStart: (placements: Array<{ day_index: number; date: string }>, fitted: CuratedPlanDetail) => void;
 }) {
   const today = localYmd(new Date());
+
+  // Every item checked against their hard rules before Start (22 Dec 2026).
+  // The card said "Needs a swap", but Start copied the plan whole.
+  const { state: fitState, check, retry } = useLibraryFit();
+  const askRules = () => { if (open) { const r = planRefs(open.days); check(r.recipes, r.exercises); } };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(askRules, [open, fitState.results]);
+  const start = useMemo(() => startCheck(open?.days ?? [], fitState), [open, fitState.results, fitState.checked]);
+  const dayTitle = (n: number) => { const d = open?.days.find(x => x.day_index === n); return `${t('health.starters.day')} ${n}${d?.title ? ` — ${d.title}` : ''}`; };
 
   /** The days you actually DO something: training and active recovery. Plain
    *  rest is not placed — it is what the gaps between these already mean. */
@@ -335,7 +347,25 @@ export function StarterDetailBody({
           {/* Both said BEFORE the button. What starting does, and what it
               deliberately does not do. */}
           <p style={{ margin: 0, fontSize: 11, lineHeight: 1.6, color: MUTED }}>{t('health.starters.copy_note')}</p>
-          <p style={{ margin: 0, fontSize: 11, lineHeight: 1.6, color: MUTED }}>{t('health.starters.not_adapted')}</p>
+          <p style={{ margin: 0, fontSize: 11, lineHeight: 1.6, color: MUTED }}>{t('health.starters.rules_note')}</p>
+
+          {start.leftOut.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderRadius: 8, border: '1px solid rgba(249,226,175,0.45)', background: 'rgba(249,226,175,0.10)', padding: 12 }}>
+              <div style={{ fontSize: 11, fontWeight: 500, color: '#f9e2af' }}>{t('health.starters.left_out_title')}</div>
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {start.leftOut.map((x, i) => (
+                  <li key={`${x.day_index}-${x.slug}-${i}`} style={{ fontSize: 11, lineHeight: 1.6, color: TEXT }}>
+                    {x.name}
+                    <span style={{ color: MUTED }}> · {dayTitle(x.day_index)} · {x.reasons.join('; ')}</span>
+                    {x.alternatives.length > 0 && (
+                      <span style={{ display: 'block', fontSize: 10, color: MUTED }}>{tt('health.wizard.easier_version', 'Easier version')}: {x.alternatives.map(a => a.name).join(', ')}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p style={{ margin: 0, fontSize: 10, lineHeight: 1.6, color: MUTED }}>{t('health.starters.left_out_hint')}</p>
+            </div>
+          )}
 
           {/* Every session is yours to place. Rest is not a row: a rest day
               says "do not train", and the gaps between these dates already say
@@ -392,12 +422,24 @@ export function StarterDetailBody({
             )}
           </div>
 
+          {start.state === 'unchecked' && (
+            <div role="status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderRadius: 6, border: '1px solid rgba(249,226,175,0.45)', background: 'rgba(249,226,175,0.10)', color: '#f9e2af', padding: '8px 12px', fontSize: 11 }}>
+              <span>{t('health.starters.cant_check')}</span>
+              <button type="button" onClick={() => { retry(); askRules(); }} style={{ flexShrink: 0, border: 'none', background: 'transparent', color: 'inherit', fontSize: 11, textDecoration: 'underline', cursor: 'pointer' }}>{t('health.starters.check_again')}</button>
+            </div>
+          )}
+
           <button
             type="button"
-            onClick={() => onStart(sessions.map(d => ({ day_index: d.day_index, date: dates[d.day_index] })).filter(p => p.date))}
-            disabled={starting || clash || chosen.length !== sessions.length}
+            onClick={() => {
+              if (!open) return;
+              const placements = sessions.map(d => ({ day_index: d.day_index, date: dates[d.day_index] })).filter(p => p.date);
+              const days = withoutLeftOut(open.days, start.leftOut, (items) => t('health.starters.left_out_day', { items }));
+              onStart(placements, { ...open, days });
+            }}
+            disabled={starting || clash || chosen.length !== sessions.length || start.state !== 'ready'}
             style={{ width: '100%', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--accent) 40%, transparent)', background: 'color-mix(in srgb, var(--accent) 10%, transparent)', padding: '8px 12px', fontSize: 12, fontWeight: 500, color: ACCENT, cursor: starting ? 'default' : 'pointer', opacity: starting ? 0.5 : 1 }}>
-            {starting ? t('health.starters.starting') : t('health.starters.start')}
+            {starting ? t('health.starters.starting') : start.state === 'pending' ? tt('health.wizard.checking_short', 'Checking…') : t('health.starters.start')}
           </button>
         </div>
       )}

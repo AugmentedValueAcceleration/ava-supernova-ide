@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { tt } from '../lib/i18n';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
 import { loadHealthProfile, saveHealthProfile, type HealthProfile } from '../lib/health-store';
-import { profileHasHardRules, kitOnly, withKit, type FitState, type FitVerdict, type FitView, type StarterFit } from '@ava/core/health/library-fit';
+import { profileHasHardRules, kitOnly, withKit, pickAnswer, type FitState, type FitVerdict, type FitView, type StarterFit } from '@ava/core/health/library-fit';
 import { equipmentName } from '@ava/core/health/equipment';
 
 /** Fired by the Profile tab after a save, so every list re-checks against the new rules. */
@@ -55,6 +55,60 @@ export function useLibraryFit() {
   const retry = useCallback(() => { asked.current.clear(); }, []);
 
   return { profile, rules, state, check, retry };
+}
+
+/** One library item chosen for a plan; `caution` goes into its notes. */
+export type PickedItem = { slug: string; name: string; caution: string | null };
+
+/**
+ * Checks library items against their hard rules before a hand edit puts them
+ * in a plan (Health planning, Part 1, 22 Dec 2026), the mirror of the
+ * extension's. The new-plan wizard always did; the picker and the day view's
+ * add and swap did not. The rule is core's (health/library-fit pickAnswer).
+ */
+export function usePickCheck(kind: 'exercise' | 'recipe', slugs: string[]) {
+  const { state, check, retry } = useLibraryFit();
+  const [notice, setNotice] = useState<string | null>(null);
+  const ask = (xs: string[]) => { if (kind === 'recipe') check(xs, []); else check([], xs); };
+  const key = slugs.join(',');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (slugs.length) ask(slugs); }, [key, state.results]);
+
+  /** The item when it may be added (with its caution), or null with the reason on screen. */
+  const tryPick = (slug: string, name: string): PickedItem | null => {
+    const a = pickAnswer(slug, state);
+    if (a.state === 'add') { setNotice(null); return { slug, name, caution: a.caution }; }
+    if (a.state === 'refuse') {
+      const easier = a.alternatives.length ? ` ${tt('health.wizard.easier_version', 'Easier version')}: ${a.alternatives.map((x) => x.name).join(', ')}.` : '';
+      setNotice(`${name} — ${a.reasons.join('; ')}. ${tt('health.wizard.swap', 'Swap it for something that fits.')}${easier}`);
+      return null;
+    }
+    retry();
+    ask([slug]);
+    setNotice(a.state === 'pending'
+      ? tt('health.wizard.checking', 'Still checking that against your rules — try again in a moment.')
+      : tt('health.wizard.cant_check', 'Your rules could not be checked just now, so nothing can be added. Check your connection and try again.'));
+    return null;
+  };
+  const fitOf = (slug: string): FitVerdict | undefined => state.results[slug];
+  /** Why an item is marked, in words, for the line under its name. */
+  const whyOf = (slug: string): string | null => {
+    const v = state.results[slug];
+    return v && v.verdict !== 'ok' ? v.reasons.join('; ') : null;
+  };
+  const unverified = [...new Set(slugs.flatMap((x) => state.results[x]?.unverified ?? []))];
+  return { notice, tryPick, fitOf, whyOf, unverified };
+}
+
+/** What the check has to say above the results: a refusal, and what it cannot confirm. */
+export function PickNotice({ notice, unverified }: { notice: string | null; unverified: string[] }) {
+  if (!notice && !unverified.length) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      {notice && <div role="status" style={{ borderRadius: 6, border: '1px solid rgba(249,226,175,0.45)', background: 'rgba(249,226,175,0.10)', color: '#f9e2af', padding: '8px 12px', fontSize: 11 }}>{notice}</div>}
+      {unverified.length > 0 && <div style={{ fontSize: 10, color: '#6c7086' }}>{tt('health.wizard.unverified', "Can't be checked for {x}: the library can't confirm a dish is free from it.").replace('{x}', unverified.join(', '))}</div>}
+    </div>
+  );
 }
 
 const linkBtn: React.CSSProperties = { background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', fontSize: 11, fontWeight: 500, color: 'var(--accent)' };

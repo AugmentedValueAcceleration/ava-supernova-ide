@@ -43,6 +43,8 @@ import { PrepSheet } from './PrepSheet';
 import { DuplicateSheet } from './DuplicateSheet';
 import { AssistSheet, askForDay, type DayProposal } from './AssistSheet';
 import { StartersSheet } from './StartersSheet';
+import { FitMark, PickNotice, usePickCheck, type PickedItem } from './LibraryFit';
+import { notesAfterSwap } from '@ava/core/health/library-fit';
 import { loadHealthProfile, saveHealthProfile, type HealthProfile } from '../lib/health-store';
 import { PlanWizard, type SafetyVerdict } from './PlanWizard';
 import { healthRoomPlanDirective } from '../../../core/dist/health/room-directives.js';
@@ -234,6 +236,9 @@ export default function HealthPlansPage({ onOpenShopping, seed: seedIn = null }:
   const [curatedDetailLoading, setCuratedDetailLoading] = useState(false);
   useEffect(() => {
     if (!setupOpen) return;
+    // Their rules may have changed since it was last open (Ava saves them from
+    // the chat): start the check fresh.
+    setSafety({ results: {}, checked: true, rules: false });
     loadHealthProfile().then(setWizProfile).catch(() => setWizProfile(null));
     // Verdicts answer from the engine: the profile is read there, on this
     // machine; only slugs leave it.
@@ -755,13 +760,13 @@ function HealthDayView({ dateKey, onClose, onNewPlan, onSavePlan, onOpenShopping
     return { training, meals };
   }, [plans, dateKey]);
 
-  const handleInlinePick = (it: { slug: string; name: string }) => {
+  const handleInlinePick = (it: PickedItem) => {
     if (!inlineSearch) return;
     const { kind, mode, planId, dayIndex, itemId } = inlineSearch;
     if (kind === 'exercise') {
       loadExerciseDetail(it.slug).then(d => { if (d) setExerciseDetails(prev => ({ ...prev, [it.slug]: d })); }).catch(() => {});
-      if (mode === 'add') updatePlanDay(planId, dayIndex, day => ({ ...day, kind: day.kind === 'rest' ? 'training' : day.kind, training: [...day.training, { ...emptyExercise(), ref: { kind: 'exercise', slug: it.slug }, name: it.name }] }));
-      else if (itemId) updatePlanDay(planId, dayIndex, day => ({ ...day, training: day.training.map(e => (e.id === itemId ? { ...e, ref: { kind: 'exercise', slug: it.slug }, name: it.name } : e)) }));
+      if (mode === 'add') updatePlanDay(planId, dayIndex, day => ({ ...day, kind: day.kind === 'rest' ? 'training' : day.kind, training: [...day.training, { ...emptyExercise(), ref: { kind: 'exercise', slug: it.slug }, name: it.name, notes: it.caution }] }));
+      else if (itemId) updatePlanDay(planId, dayIndex, day => ({ ...day, training: day.training.map(e => (e.id === itemId ? { ...e, ref: { kind: 'exercise', slug: it.slug }, name: it.name, notes: notesAfterSwap(e.notes, it.caution) } : e)) }));
     } else {
       loadRecipeDetail(it.slug).then(d => { if (d) setRecipeDetails(prev => ({ ...prev, [it.slug]: d })); }).catch(() => {});
       if (mode === 'add') updatePlanDay(planId, dayIndex, day => ({ ...day, meals: [...day.meals, { ...emptyMeal('breakfast'), ref: { kind: 'recipe', slug: it.slug }, name: it.name, servings: 1 }] }));
@@ -1242,7 +1247,7 @@ function HealthDayView({ dateKey, onClose, onNewPlan, onSavePlan, onOpenShopping
             proposal={assistProposal}
             onAsk={instruction => {
               setAssistBusy(true); setAssistError(null);
-              askForDay({ plan: assisting.plan, day: assisting.day, profile, instruction })
+              askForDay({ plan: assisting.plan, day: assisting.day, instruction })
                 .then(p => setAssistProposal(p))
                 .catch(e => setAssistError(e instanceof Error ? e.message : String(e)))
                 .finally(() => setAssistBusy(false));
@@ -1353,10 +1358,11 @@ function InlineCatalogSearch({ kind, mode, accent, results, searching, onSearch,
   results: Array<HealthExerciseSummary | HealthRecipeSummary>;
   searching: boolean;
   onSearch: PlanSearch;
-  onPick: (it: { slug: string; name: string }) => void;
+  onPick: (it: PickedItem) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
+  const pick = usePickCheck(kind, results.map(r => r.slug));
   useEffect(() => {
     const tmr = window.setTimeout(() => onSearch({ q: query.trim(), offset: 0, category: null }), query ? 300 : 0);
     return () => clearTimeout(tmr);
@@ -1371,6 +1377,7 @@ function InlineCatalogSearch({ kind, mode, accent, results, searching, onSearch,
           style={{ ...inputStyle, flex: 1 }} />
         <button type="button" onClick={onClose} aria-label={t('health.plans.cancel')} style={{ flexShrink: 0, border: 'none', background: 'transparent', padding: '4px 6px', color: MUTED, cursor: 'pointer' }}>✕</button>
       </div>
+      {(pick.notice || pick.unverified.length > 0) && <div style={{ marginBottom: 8 }}><PickNotice notice={pick.notice} unverified={pick.unverified} /></div>}
       <div style={{ maxHeight: 230, overflowY: 'auto' }}>
         {searching && results.length === 0 ? (
           <div style={{ padding: '20px 0', textAlign: 'center', fontSize: 11, color: MUTED }}>{t('health.plans.searching')}</div>
@@ -1383,14 +1390,18 @@ function InlineCatalogSearch({ kind, mode, accent, results, searching, onSearch,
               const name = (r as HealthExerciseSummary | HealthRecipeSummary).name;
               const thumb = kind === 'exercise' ? ((r as HealthExerciseSummary).thumbnail_url ?? null) : ((r as HealthRecipeSummary).hero_image_url ?? null);
               return (
-                <button key={slug} type="button" onClick={() => onPick({ slug, name })}
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, overflow: 'hidden', borderRadius: 8, border: `1px solid ${BORDER}`, background: 'rgba(255,255,255,0.015)', padding: 6, textAlign: 'left', cursor: 'pointer' }}>
+                <button key={slug} type="button" onClick={() => { const it = pick.tryPick(slug, name); if (it) onPick(it); }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, borderRadius: 8, border: `1px solid ${BORDER}`, background: 'rgba(255,255,255,0.015)', padding: 6, textAlign: 'left', cursor: 'pointer' }}>
                   <div style={{ position: 'relative', height: 36, width: 36, flexShrink: 0, overflow: 'hidden', borderRadius: 6, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)' }}>
                     {thumb
                       ? <img src={thumb} alt="" loading="lazy" style={{ height: '100%', width: '100%', objectFit: 'cover' }} />
                       : <div style={{ height: '100%', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, background: `linear-gradient(135deg, ${accent}2e, ${accent}0d)` }} aria-hidden>{icon}</div>}
                   </div>
-                  <span style={{ minWidth: 0, flex: 1, fontSize: 11, fontWeight: 500, color: TEXT, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+                  <span style={{ minWidth: 0, flex: 1 }}>
+                    <span style={{ display: 'block', fontSize: 11, fontWeight: 500, color: TEXT, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+                    {pick.whyOf(slug) && <span style={{ display: 'block', fontSize: 9, color: MUTED, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pick.whyOf(slug)}</span>}
+                  </span>
+                  <FitMark fit={pick.fitOf(slug)} />
                   <span style={{ flexShrink: 0, fontSize: 12, color: ACCENT }}>{mode === 'swap' ? '⇄' : '+'}</span>
                 </button>
               );
@@ -1578,15 +1589,15 @@ function PlanBuilder(props: {
     commit({ ...draft, duration_days: days, days: draft.days.filter(d => d.day_index <= days) });
     if (selectedDay > days) setSelectedDay(days);
   };
-  const addExercises = (items: Array<{ slug: string; name: string } | null>) => {
+  const addExercises = (items: Array<PickedItem | null>) => {
     const day = dayByIndex.get(selectedDay) ?? defaultDay(selectedDay);
     const added: HealthPlanExercise[] = items.map(it =>
-      it ? { ...emptyExercise(), ref: { kind: 'exercise', slug: it.slug }, name: it.name } : emptyExercise());
+      it ? { ...emptyExercise(), ref: { kind: 'exercise', slug: it.slug }, name: it.name, notes: it.caution } : emptyExercise());
     for (const it of items) if (it) onLoadExerciseDetail(it.slug);
     upsertDay({ ...day, kind: day.kind === 'rest' ? 'training' : day.kind, training: [...day.training, ...added] });
     setPicker(null);
   };
-  const addMeals = (items: Array<{ slug: string; name: string } | null>) => {
+  const addMeals = (items: Array<PickedItem | null>) => {
     const day = dayByIndex.get(selectedDay) ?? defaultDay(selectedDay);
     const added: HealthPlanMeal[] = items.map(it =>
       it ? { ...emptyMeal('breakfast'), ref: { kind: 'recipe', slug: it.slug }, name: it.name, servings: 1 } : emptyMeal('breakfast'));
@@ -2260,7 +2271,7 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
   total: number;
   searching: boolean;
   onSearch: PlanSearch;
-  onConfirm: (items: Array<{ slug: string; name: string } | null>) => void;
+  onConfirm: (items: Array<PickedItem | null>) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -2268,6 +2279,7 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
   const [page, setPage] = useState(0);
   const [picked, setPicked] = useState<Map<string, { slug: string; name: string }>>(new Map());
   const isEx = kind === 'exercise';
+  const pick = usePickCheck(kind, results.map(r => r.slug));
   const categories = kind === 'exercise' ? EXERCISE_CATEGORIES : RECIPE_CATEGORIES;
 
   useEffect(() => {
@@ -2279,13 +2291,31 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
   const changeQuery = (v: string) => { setQuery(v); setPage(0); };
   const changeCategory = (c: string | null) => { setCategory(c); setPage(0); };
   const toggle = (slug: string, name: string) => {
+    if (!picked.has(slug) && !pick.tryPick(slug, name)) return;
     setPicked(prev => {
       const next = new Map(prev);
       if (next.has(slug)) next.delete(slug); else next.set(slug, { slug, name });
       return next;
     });
   };
+  // Asked again at the moment of adding: their rules may have changed since
+  // the item was ticked. Anything that no longer passes is unticked, and said.
+  const confirm = () => {
+    const ok: PickedItem[] = [];
+    for (const p of picked.values()) {
+      const it = pick.tryPick(p.slug, p.name);
+      if (!it) {
+        if (pick.fitOf(p.slug)?.verdict === 'blocked') setPicked(prev => { const next = new Map(prev); next.delete(p.slug); return next; });
+        return;
+      }
+      ok.push(it);
+    }
+    onConfirm(ok);
+  };
+
   const subtitle = (r: HealthExerciseSummary | HealthRecipeSummary): string => {
+    const why = pick.whyOf(r.slug);
+    if (why) return why;
     if (kind === 'exercise') {
       const e = r as HealthExerciseSummary;
       return [e.workout_type, e.difficulty ? t('health.plans.difficulty', { n: e.difficulty }) : null].filter(Boolean).join(' · ');
@@ -2328,6 +2358,7 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
           {chip(t('health.plans.all'), null)}
           {categories.map(c => chip(c === 'warmup' || c === 'cooldown' ? t(`health.browse.role.${c}`) : c, c))}
         </div>
+        <PickNotice notice={pick.notice} unverified={pick.unverified} />
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 24px' }}>
@@ -2345,10 +2376,11 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
               const img = imageUrl(r);
               return (
                 <button key={r.id} type="button" onClick={() => toggle(r.slug, r.name)} style={{
-                  position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: 6, textAlign: 'left', cursor: 'pointer',
+                  position: 'relative', display: 'flex', flexDirection: 'column', borderRadius: 6, textAlign: 'left', cursor: 'pointer',
                   border: `1px solid ${on ? ACCENT : BORDER}`, background: on ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : 'transparent',
                 }}>
-                  <div style={{ aspectRatio: '4 / 3', width: '100%', overflow: 'hidden', background: 'color-mix(in srgb, var(--accent) 8%, transparent)' }}>
+                  <FitMark fit={pick.fitOf(r.slug)} floating />
+                  <div style={{ aspectRatio: '4 / 3', width: '100%', overflow: 'hidden', borderRadius: '6px 6px 0 0', background: 'color-mix(in srgb, var(--accent) 8%, transparent)' }}>
                     {img ? (
                       <img src={img} alt="" loading="lazy" style={{ height: '100%', width: '100%', objectFit: 'cover' }} />
                     ) : (
@@ -2357,7 +2389,7 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
                       </div>
                     )}
                   </div>
-                  {on && <span style={{ position: 'absolute', right: 6, top: 6, display: 'flex', height: 16, width: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 8, background: ACCENT, fontSize: 9, color: '#fff' }}>✓</span>}
+                  {on && <span style={{ position: 'absolute', left: 6, top: 6, display: 'flex', height: 16, width: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 8, background: ACCENT, fontSize: 9, color: '#fff' }}>✓</span>}
                   <div style={{ padding: '6px 8px' }}>
                     <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, color: TEXT }}>{r.name}</span>
                     {sub && <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 9, textTransform: 'capitalize', color: MUTED }}>{sub}</span>}
@@ -2380,7 +2412,7 @@ function CatalogPickerPanel({ kind, results, total, searching, onSearch, onConfi
             <button type="button" disabled={page >= lastPage} onClick={() => setPage(p => Math.min(lastPage, p + 1))} style={pageBtn(page < lastPage)}>{t('health.plans.next')}</button>
           </div>
         )}
-        <button type="button" disabled={picked.size === 0} onClick={() => onConfirm(Array.from(picked.values()))} style={accentBtn(picked.size > 0)}>
+        <button type="button" disabled={picked.size === 0} onClick={confirm} style={accentBtn(picked.size > 0)}>
           {t('health.plans.add_to_day', { n: picked.size > 0 ? picked.size : '' })}
         </button>
       </div>

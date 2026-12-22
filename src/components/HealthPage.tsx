@@ -194,9 +194,9 @@ export function HealthPage() {
                       detailLoading={starterLoading}
                       profile={starterProfile}
                       starting={false}
-                      onStart={(placements) => {
+                      onStart={(placements, fitted) => {
                         if (!starterDetail) return;
-                        const plan = planFromCurated(starterDetail, {
+                        const plan = planFromCurated(fitted, {
                           id: `plan${Date.now()}${Math.floor(Math.random() * 1000)}`,
                           // start_date comes from the earliest placement.
                           startDate: placements[0]?.date ?? todayLocal(),

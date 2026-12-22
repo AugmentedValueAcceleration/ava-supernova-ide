@@ -16,7 +16,7 @@
 
 import { useState } from 'react';
 import type { HealthPlan, HealthPlanDay, HealthPlanType } from '../lib/health-plans-store';
-import type { HealthProfile } from '../lib/health-store';
+import { loadHealthProfile } from '../lib/health-store';
 import { getProviderKey } from '../lib/provider-keys';
 import { t } from '../lib/i18n';
 import { localYmd } from '@ava/core/dates';
@@ -68,7 +68,6 @@ export interface DayProposal {
 export async function askForDay(opts: {
   plan: HealthPlan;
   day: HealthPlanDay;
-  profile: HealthProfile | null;
   instruction: string;
 }): Promise<DayProposal> {
   const byokKey = getProviderKey('qwen');
@@ -81,13 +80,18 @@ export async function askForDay(opts: {
     'X-BYOK-Key': byokKey,
   };
 
+  // The SAVED profile, read here (22 Dec 2026). The route answers a missing
+  // profile UNFILTERED, so a screen whose load had failed or gone stale could
+  // get a day that ignored allergies, diet, injuries and kit.
+  const profile = await loadHealthProfile();
+
   const res = await fetch('https://avasupernova.com/api/health/generate/day', {
     method: 'POST',
     headers,
     body: JSON.stringify({
       type: opts.plan.type,
       goal: opts.plan.goal,
-      profile: opts.profile,
+      profile,
       day: opts.day,
       week: Math.floor((opts.day.day_index - 1) / 7) + 1,
       instruction: opts.instruction,
