@@ -103,7 +103,7 @@ export function StartersSheet({ profile, onStart, onClose, initialOpenId = null 
   // gain should still see the recovery week, because the reason they need it
   // may be the reason they stopped training.
   const ordered = useMemo(
-    () => orderForProfile(plans, profile?.goals?.primary ?? null),
+    () => orderForProfile(plans, profile?.goals?.primary ?? null, profile?.goals?.secondary ?? null),
     [plans, profile],
   );
 

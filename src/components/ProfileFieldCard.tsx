@@ -7,6 +7,7 @@ import { DateField } from './MiniDatePicker';
 import { HEALTH_PROFILE_FIELDS, optionLabel } from '../../../core/dist/health/profile-fields.js';
 import { coerceLoad, defaultLoadFor, describeLoad, type EquipmentLoad } from '../../../core/dist/health/equipment-load.js';
 import { TimeField } from './TimeField';
+import { CuisinePicker } from './CuisinePicker';
 import { CookingTimeGrid, type CookTime } from './CookingTimeGrid';
 
 /**
@@ -92,6 +93,9 @@ export function ProfileFieldCard({ field, question, currentValue, onSubmit, onSk
       {def.control === 'multiselect' && (
         <>
           <div style={{ fontSize: 10, color: '#8b8398', marginBottom: 6 }}>{t('health.fill.multi_hint')}</div>
+          {def.options?.some((o) => o.groupKey) ? (
+            <CuisinePicker selected={multi} onChange={setMulti} />
+          ) : (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {(def.options ?? []).map((o) => {
               const on = multi.includes(o.value);
@@ -112,6 +116,7 @@ export function ProfileFieldCard({ field, question, currentValue, onSubmit, onSk
               );
             })}
           </div>
+          )}
           <Actions onSave={() => onSubmit(multi)} onSkip={onSkip} />
         </>
       )}

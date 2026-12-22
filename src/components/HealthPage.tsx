@@ -20,6 +20,10 @@ import {
   type HealthRecipeShelfCount,
 } from '../lib/health-catalog';
 import { RECIPE_SHELVES } from '@ava/core/health/recipe-shelves';
+import { CuisinePicker } from './CuisinePicker';
+import { HEALTH_GOALS, goalsOf, tapGoal } from '@ava/core/health/goals';
+import type { FoodAdventure } from '@ava/core/health/cuisines';
+import { ADVENTURE_OPTIONS, BATCH_COOKING_OPTIONS, FOCUS_AREA_OPTIONS } from '../../../core/dist/health/profile-fields.js';
 import { EXERCISE_BODY_PARTS, EXERCISE_SHELVES, EXERCISE_GOAL_CHIPS } from '@ava/core/health/exercise-shelves';
 import {
   loadHealthProfile,
@@ -1354,15 +1358,6 @@ function parseNum(s: string): number | null {
 // the IDE profile reads identically. `slug` is persisted; labels resolve via
 // t() (the keys live in core, shared with the extension). Allergens load from
 // the live taxonomy at runtime — the same source the extension uses.
-const GOAL_OPTIONS: Array<{ value: NonNullable<HealthProfile['goals']['primary']>; labelKey: string; hintKey: string }> = [
-  { value: 'fat_loss',    labelKey: 'health.profile.goal.fat_loss',    hintKey: 'health.profile.goal.fat_loss.hint' },
-  { value: 'muscle_gain', labelKey: 'health.profile.goal.muscle_gain', hintKey: 'health.profile.goal.muscle_gain.hint' },
-  { value: 'maintenance', labelKey: 'health.profile.goal.maintenance', hintKey: 'health.profile.goal.maintenance.hint' },
-  { value: 'athletic',    labelKey: 'health.profile.goal.athletic',    hintKey: 'health.profile.goal.athletic.hint' },
-  { value: 'recovery',    labelKey: 'health.profile.goal.recovery',    hintKey: 'health.profile.goal.recovery.hint' },
-  { value: 'longevity',   labelKey: 'health.profile.goal.longevity',   hintKey: 'health.profile.goal.longevity.hint' },
-];
-
 const DIETARY_OPTIONS: Array<{ slug: string; labelKey: string }> = [
   { slug: 'vegan', labelKey: 'health.profile.diet.vegan' },
   { slug: 'vegetarian', labelKey: 'health.profile.diet.vegetarian' },
@@ -1392,14 +1387,6 @@ const EQUIPMENT_OPTIONS: Array<{ slug: string; labelKey: string }> = [
   { slug: 'resistance_bands', labelKey: 'health.profile.equip.resistance_bands' },
   { slug: 'foam_roller', labelKey: 'health.profile.equip.foam_roller' },
 ];
-
-// Global cuisines — single-word slugs humanise to a clean chip label (no i18n
-// key needed), matching the catalogue's worldwide recipe set.
-const CUISINE_OPTIONS: Array<{ slug: string; label: string }> = [
-  'italian', 'french', 'spanish', 'greek', 'mediterranean', 'indian', 'thai',
-  'vietnamese', 'chinese', 'japanese', 'korean', 'mexican', 'american',
-  'caribbean', 'moroccan', 'lebanese', 'turkish', 'british', 'brazilian', 'ethiopian',
-].map(slug => ({ slug, label: slug.charAt(0).toUpperCase() + slug.slice(1) }));
 
 /** Pill chips — the IDE mirror of the extension's PickerChips. */
 function Chips({ selected, options, onToggle, emptyHint }: {
@@ -1460,7 +1447,10 @@ export function ProfileTab() {
   if (loading || !profile) return <CenterNote>{t('health.profile.loading')}</CenterNote>;
   const p = profile;
   const c = p.constraints;
-  const f = p.food ?? { likes: [], dislikes: [], cuisines: [] };
+  // Defaults UNDER what is there: Ava's card writes one leaf at a time, so
+  // `food` can exist with a single key in it.
+  const f = { ...p.food, likes: p.food?.likes ?? [], dislikes: p.food?.dislikes ?? [], cuisines: p.food?.cuisines ?? [], home_cuisines: p.food?.home_cuisines ?? [] };
+  const { main, second } = goalsOf(p.goals);
   // Training and kitchen are optional on the type — core, the IDE and every
   // legacy profile.json predate them. Read through a full default rather than
   // `?? {}`: a profile Ava filled in has PARTIAL sections (the fill card writes
@@ -1528,10 +1518,45 @@ export function ProfileTab() {
             onChange={e => update({ ...p, food: { ...f, dislikes: e.target.value.split('\n').map(s => s.trim()).filter(Boolean) } })}
             style={{ ...fieldInputStyle, resize: 'vertical', minHeight: 56, fontFamily: 'inherit' }} />
         </Field>
-        <Field label={tt('health.profile.prefer.cuisines', 'Favourite cuisines')}>
-          <Chips selected={f.cuisines} options={CUISINE_OPTIONS}
-            onToggle={slug => update({ ...p, food: { ...f, cuisines: toggle(f.cuisines, slug) } })} />
+        </div>
+        <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+        <Field label={t('health.fill.field.home_cuisines')} hint={t('health.profile.home_hint')}>
+          <CuisinePicker selected={f.home_cuisines} onChange={home_cuisines => update({ ...p, food: { ...f, home_cuisines } })} />
         </Field>
+        <Field label={tt('health.profile.prefer.cuisines', 'Favourite cuisines')}>
+          <CuisinePicker selected={f.cuisines} onChange={cuisines => update({ ...p, food: { ...f, cuisines } })} />
+        </Field>
+        </div>
+        <div style={{ marginTop: 16 }}>
+        <Field label={t('health.fill.field.adventure')}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+            {ADVENTURE_OPTIONS.map(o => {
+              const active = f.adventure === o.value;
+              return (
+                <button key={o.value} type="button" aria-pressed={active}
+                  onClick={() => update({ ...p, food: { ...f, adventure: active ? null : o.value as FoodAdventure } })}
+                  style={{
+                    textAlign: 'left', borderRadius: 10, padding: 12, cursor: 'pointer', transition: 'all 0.15s',
+                    border: `1px solid ${active ? 'var(--accent)' : 'color-mix(in srgb, var(--accent) 18%, transparent)'}`,
+                    background: active ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : 'transparent',
+                  }}>
+                  <div style={{ fontSize: 12, fontWeight: 500, color: active ? '#c084fc' : '#e9e2f4' }}>{t(o.labelKey!)}</div>
+                  <div style={{ fontSize: 10, color: '#9b8caa', marginTop: 4, lineHeight: 1.5 }}>{t(o.hintKey!)}</div>
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+        </div>
+        <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
+        {(['exercises_liked', 'exercises_disliked'] as const).map(k => (
+          <Field key={k} label={t(`health.fill.field.${k}`)}>
+            <textarea rows={2} value={(tr[k] ?? []).join('\n')}
+              placeholder={t(`health.profile.${k}_placeholder`)}
+              onChange={e => patchTraining({ [k]: e.target.value.split('\n').map(s => s.trim()).filter(Boolean) })}
+              style={{ ...fieldInputStyle, resize: 'vertical', minHeight: 56, fontFamily: 'inherit' }} />
+          </Field>
+        ))}
         </div>
       </RuleSection>
 
@@ -1543,18 +1568,19 @@ export function ProfileTab() {
 
       {/* Goals — selectable cards, like the extension. */}
       <ProfileSection title={t('health.profile.goals')} subtitle={t('health.profile.goals_subtitle')}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-          {GOAL_OPTIONS.map(g => {
-            const active = p.goals.primary === g.value;
+        <p style={{ margin: '0 0 8px', fontSize: 11, color: '#6c7086' }}>{t('health.profile.goals_pick')}</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8 }}>
+          {HEALTH_GOALS.map(g => {
+            const active = main === g.value || second === g.value;
             return (
-              <button key={g.value} type="button"
-                onClick={() => update({ ...p, goals: { ...p.goals, primary: active ? null : g.value } })}
+              <button key={g.value} type="button" aria-pressed={active}
+                onClick={() => update({ ...p, goals: { ...p.goals, ...tapGoal(p.goals, g.value) } })}
                 style={{
                   textAlign: 'left', borderRadius: 10, padding: 12, cursor: 'pointer', transition: 'all 0.15s',
                   border: `1px solid ${active ? 'var(--accent)' : 'color-mix(in srgb, var(--accent) 18%, transparent)'}`,
                   background: active ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : 'transparent',
                 }}>
-                <div style={{ fontSize: 12, fontWeight: 500, color: active ? '#c084fc' : '#e9e2f4' }}>{t(g.labelKey)}</div>
+                <div style={{ fontSize: 12, fontWeight: 500, color: active ? '#c084fc' : '#e9e2f4' }}>{t(g.labelKey)}{active && <span style={{ marginLeft: 8, borderRadius: 999, border: '1px solid color-mix(in srgb, var(--accent) 50%, transparent)', padding: '1px 6px', fontSize: 9, fontWeight: 400 }}>{t(main === g.value ? 'health.profile.goal_main' : 'health.profile.goal_second')}</span>}</div>
                 <div style={{ fontSize: 10, color: '#9b8caa', marginTop: 4, lineHeight: 1.5 }}>{t(g.hintKey)}</div>
               </button>
             );
@@ -1613,6 +1639,10 @@ export function ProfileTab() {
             </div>
           </Field>
         </div>
+        <Field label={t('health.fill.field.focus_areas')}>
+          <Chips selected={tr.focus_areas ?? []} options={FOCUS_AREA_OPTIONS.map(o => ({ slug: o.value, label: t(o.labelKey!) }))}
+            onToggle={slug => patchTraining({ focus_areas: toggle(tr.focus_areas ?? [], slug) })} />
+        </Field>
         <Field label={t('health.profile.minutes_per_day')}>
           <input type="number" inputMode="numeric" value={c.minutes_per_day_target ?? ''} placeholder="45"
             onChange={e => update({ ...p, constraints: { ...c, minutes_per_day_target: parseNum(e.target.value) } })}
@@ -1648,6 +1678,13 @@ export function ProfileTab() {
               <option value="budget">{t('health.profile.budget.budget')}</option>
               <option value="moderate">{t('health.profile.budget.moderate')}</option>
               <option value="special">{t('health.profile.budget.special')}</option>
+            </select>
+          </Field>
+          <Field label={t('health.fill.field.batch_cooking')}>
+            <select value={kt.batch_cooking ?? ''} style={fieldInputStyle}
+              onChange={e => patchKitchen({ batch_cooking: e.target.value || null })}>
+              <option value="">{t('health.profile.unset')}</option>
+              {BATCH_COOKING_OPTIONS.map(o => <option key={o.value} value={o.value}>{t(o.labelKey!)}</option>)}
             </select>
           </Field>
           <Field label={t('health.profile.minutes_weekday')}>

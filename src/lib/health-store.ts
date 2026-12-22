@@ -8,6 +8,8 @@
 // Local-first by design: works fully with no account. Cloud backup is
 // the separate, opt-in `health_profile` sync category.
 
+import type { HealthGoal } from '@ava/core/health/goals';
+import type { FoodAdventure } from '@ava/core/health/cuisines';
 import { readTextFile, writeTextFile, mkdir, BaseDirectory } from '@tauri-apps/plugin-fs';
 import { dataRoot } from './data-root';
 
@@ -34,7 +36,9 @@ export interface HealthProfile {
     body_fat_pct: number | null;
   };
   goals: {
-    primary: 'fat_loss' | 'muscle_gain' | 'maintenance' | 'athletic' | 'recovery' | 'longevity' | null;
+    primary: HealthGoal | null;
+    /** A second goal, if they have one (22 Dec 2026). */
+    secondary?: HealthGoal | null;
     weekly_focus: string | null;
   };
   constraints: {
@@ -51,6 +55,10 @@ export interface HealthProfile {
     likes: string[];
     dislikes: string[];
     cuisines: string[];
+    /** Their everyday food. Asked, never guessed (22 Dec 2026). */
+    home_cuisines?: string[];
+    /** How far from home cooking they want to go; absent = not said. */
+    adventure?: FoodAdventure | null;
   };
   schedule: {
     training_window: { start: string | null; end: string | null };
@@ -79,6 +87,11 @@ export interface HealthProfile {
      *  start. No editor yet on either surface — a repeating sub-form, not a
      *  field — but the shape round-trips so nothing is lost in sync. */
     baseline_lifts: { ref?: { kind: 'exercise'; slug: string } | null; name: string; weight_kg: number | null; reps: number | null }[];
+    /** Body parts they want to work on: the Exercises tab's cards. */
+    focus_areas?: string[];
+    exercises_liked?: string[];
+    /** Left out of what Ava plans; never hidden in the library. */
+    exercises_disliked?: string[];
   } | null;
   kitchen?: {
     /** Deliberately the same values as `recipe_versions.level`, so a profile
@@ -94,6 +107,8 @@ export interface HealthProfile {
     /** Food budget: a ceiling on `recipes.cost_tier` (core health/cost.ts).
      *  Edited in Health → About you → Kitchen on both surfaces (6 Dec 2026). */
     cost_tier: string | null;
+    /** 'cook_fresh' | 'eat_twice' | 'freeze_extra'; absent = not said. */
+    batch_cooking?: string | null;
   } | null;
 }
 
