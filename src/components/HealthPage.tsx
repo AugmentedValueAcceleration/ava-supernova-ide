@@ -20,6 +20,7 @@ import {
   type HealthRecipeShelfCount,
 } from '../lib/health-catalog';
 import { RECIPE_SHELVES } from '@ava/core/health/recipe-shelves';
+import { EXERCISE_BODY_PARTS, EXERCISE_SHELVES, EXERCISE_GOAL_CHIPS } from '@ava/core/health/exercise-shelves';
 import {
   loadHealthProfile,
   saveHealthProfile,
@@ -241,6 +242,16 @@ function ExercisesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFi
   const [offset, setOffset] = useState(0);
   // Workout type OR session role: Warm-up and Cool-down sit either side of the types.
   const [filter, setFilter] = useState<'all' | HealthWorkoutType | 'warmup' | 'cooldown'>('all');
+  // Body-part card and shelf (core EXERCISE_BODY_PARTS / EXERCISE_SHELVES,
+  // 22 Dec 2026). Both combine with the goal chips and search.
+  const [bodyPart, setBodyPart] = useState<string | null>(null);
+  const [shelf, setShelf] = useState<string | null>(null);
+  const [tax, setTax] = useState<HealthTaxonomies | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadTaxonomies().then((tx) => { if (alive) setTax(tx); }).catch(() => { /* counts just stay off */ });
+    return () => { alive = false; };
+  }, []);
   const [view, setView] = useBrowseView();
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -256,6 +267,8 @@ function ExercisesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFi
         offset: off,
         workoutType: filter === 'all' ? undefined : filter,
         q: search.trim() || undefined,
+        ...(bodyPart ? { bodyPart } : {}),
+        ...(shelf ? { shelf } : {}),
       });
       setItems(r.exercises);
       setTotal(r.total);
@@ -267,14 +280,14 @@ function ExercisesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFi
     } finally {
       setLoading(false);
     }
-  }, [filter, search]);
+  }, [filter, search, bodyPart, shelf]);
 
   // Refetch (page 0) on filter / search change — search debounced 300ms.
   useEffect(() => {
     const timer = setTimeout(() => { void fetchPage(0); }, search ? 300 : 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, search]);
+  }, [filter, search, bodyPart, shelf]);
 
   // Each page is checked against their rules on this machine.
   useEffect(() => { if (fit.rules) fit.check([], items.map((i) => i.slug)); }, [fit.rules, fit.check, items]);
@@ -288,13 +301,14 @@ function ExercisesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFi
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%' }}>
       <BrowseToolbar search={search} onSearch={setSearch} placeholder={t('health.browse.search_exercises_placeholder')} view={view} onView={setView} />
+      <ExerciseShelfRow bodyPart={bodyPart} shelf={shelf} bodyPartCounts={tax?.exercise_body_parts} shelfCounts={tax?.exercise_shelves} onBodyPart={setBodyPart} onShelf={setShelf} />
       <FilterRow>
         <FilterChip active={filter === 'all'} onClick={() => setFilter('all')}>{t('health.browse.filter.all')}</FilterChip>
-        <FilterChip active={filter === 'warmup'} onClick={() => setFilter('warmup')}>{t('health.browse.role.warmup')}</FilterChip>
+        <FilterChip active={filter === 'warmup'} onClick={() => setFilter('warmup')}>{goalChipLabel('warmup')}</FilterChip>
         {WORKOUT_TYPES.map(w => (
-          <FilterChip key={w} active={filter === w} onClick={() => setFilter(w)}>{workoutLabel(w)}</FilterChip>
+          <FilterChip key={w} active={filter === w} onClick={() => setFilter(w)}>{goalChipLabel(w)}</FilterChip>
         ))}
-        <FilterChip active={filter === 'cooldown'} onClick={() => setFilter('cooldown')}>{t('health.browse.role.cooldown')}</FilterChip>
+        <FilterChip active={filter === 'cooldown'} onClick={() => setFilter('cooldown')}>{goalChipLabel('cooldown')}</FilterChip>
       </FilterRow>
       {!loading && !failed && <FitBar rules={fit.rules} fitsOnly={fitsOnly} view={fitView} onToggle={onToggleFit} onProfile={onProfile} />}
 
@@ -486,6 +500,64 @@ function RecipesGrid({ fitsOnly, onToggleFit, onProfile, initialSlug }: GridFitP
  *  overlay. Opaque popover (solid bg, not the translucent card token); closes
  *  on outside-click or Escape. `valueLabel` shows a single value (time / sort)
  *  instead of a selected count. */
+/** The Exercises tab's chips, labelled as what you want to do (22 Dec 2026):
+ *  Get stronger, Build muscle, Get your heart rate up, Move better, Warm up,
+ *  Cool down. The rest keep their activity names (Yoga, Pilates, HIIT …).
+ *  Mirrors the extension. */
+function goalChipLabel(chip: string): string {
+  return (EXERCISE_GOAL_CHIPS as readonly string[]).includes(chip)
+    ? t(`health.browse.goal.${chip}`)
+    : workoutLabel(chip as HealthWorkoutType);
+}
+
+/** Body-part cards and shelves above the goal chips (core EXERCISE_BODY_PARTS
+ *  / EXERCISE_SHELVES, 22 Dec 2026). Every one always shows, even at 0; one
+ *  body part and one shelf can be on together. Mirrors the extension's
+ *  ExerciseShelfRow. */
+function ExerciseShelfRow({ bodyPart, shelf, bodyPartCounts, shelfCounts, onBodyPart, onShelf }: {
+  bodyPart: string | null;
+  shelf: string | null;
+  bodyPartCounts?: HealthRecipeShelfCount[];
+  shelfCounts?: HealthRecipeShelfCount[];
+  onBodyPart: (slug: string | null) => void;
+  onShelf: (slug: string | null) => void;
+}) {
+  const pill = (on: boolean): React.CSSProperties => ({
+    display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer',
+    padding: '4px 11px', fontSize: 11, fontWeight: 500, borderRadius: 999,
+    border: `1px solid ${on ? 'var(--accent)' : '#313244'}`,
+    background: on ? 'color-mix(in srgb, var(--accent) 15%, transparent)' : 'transparent',
+    color: on ? '#c084fc' : '#6c7086',
+  });
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+      {EXERCISE_BODY_PARTS.map((b) => {
+        const on = bodyPart === b.slug;
+        const count = bodyPartCounts?.find((c) => c.slug === b.slug)?.count;
+        return (
+          <button key={b.slug} type="button" onClick={() => onBodyPart(on ? null : b.slug)} title={t(`health.browse.body.${b.slug}_hint`)} style={pill(on)}>
+            <span aria-hidden>{b.emoji}</span>
+            {t(`health.browse.body.${b.slug}`)}
+            {count != null && <span style={{ opacity: 0.6 }}>{count}</span>}
+          </button>
+        );
+      })}
+      <span aria-hidden style={{ width: 1, height: 16, margin: '0 4px', background: '#313244' }} />
+      {EXERCISE_SHELVES.map((sh) => {
+        const on = shelf === sh.slug;
+        const count = shelfCounts?.find((c) => c.slug === sh.slug)?.count;
+        return (
+          <button key={sh.slug} type="button" onClick={() => onShelf(on ? null : sh.slug)} title={t(`health.browse.exshelf.${sh.slug}_hint`)} style={pill(on)}>
+            <span aria-hidden>{sh.emoji}</span>
+            {t(`health.browse.exshelf.${sh.slug}`)}
+            {count != null && <span style={{ opacity: 0.6 }}>{count}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** The everyday ways in: 30-minute meals, budget meals, freezer-friendly
  *  (core RECIPE_SHELVES; 21 Dec 2026). Always shown, with its count.
  *  Click again to leave the shelf.
@@ -1112,7 +1184,7 @@ export function ExerciseDetailBody({ ex }: { ex: HealthExerciseDetail }) {
             <div>
               {sectionLabel(t('health.browse.equipment'))}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {ex.equipment.map(e => <span key={e.slug} style={{ fontSize: 10, padding: '3px 8px', borderRadius: 6, background: 'color-mix(in srgb, var(--accent) 8%, transparent)', color: '#9b8caa', textTransform: 'capitalize' }}>{e.name}</span>)}
+                {ex.equipment.map(e => <span key={e.slug} style={{ fontSize: 10, padding: '3px 8px', borderRadius: 6, background: 'color-mix(in srgb, var(--accent) 8%, transparent)', color: '#9b8caa', textTransform: 'capitalize' }}>{e.name}{e.optional && <span style={{ textTransform: 'none', opacity: 0.7 }}> · {t('health.browse.optional')}</span>}</span>)}
               </div>
             </div>
           )}

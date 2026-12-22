@@ -97,6 +97,8 @@ export interface HealthMuscleTag {
 export interface HealthEquipmentTag {
   slug: string;
   name: string;
+  /** Only adds load (dumbbells on a lunge); the move works without it. */
+  optional?: boolean;
 }
 
 export interface HealthExerciseDetail extends HealthExerciseSummary {
@@ -282,6 +284,10 @@ export interface HealthTaxonomies {
   collections: HealthTaxonomyCollection[];
   /** Absent from servers older than the shelves (21 Dec 2026). */
   recipe_shelves?: HealthRecipeShelfCount[];
+  /** Exercise body-part cards and shelves (core EXERCISE_BODY_PARTS /
+   *  EXERCISE_SHELVES) with their counts. Absent before 22 Dec 2026. */
+  exercise_body_parts?: HealthRecipeShelfCount[];
+  exercise_shelves?: HealthRecipeShelfCount[];
 }
 
 // ── Fetch helper ──────────────────────────────────────────────────────────
@@ -343,6 +349,10 @@ export interface ExerciseListParams {
   offset?: number;
   workoutType?: string;
   q?: string;
+  /** A body-part card (core EXERCISE_BODY_PARTS): upper | lower | core | full_body. */
+  bodyPart?: string;
+  /** A shelf (core EXERCISE_SHELVES): no_equipment | beginner | sweat. */
+  shelf?: string;
 }
 
 /** Browse exercises — paginated, optionally filtered by workout type
@@ -358,6 +368,8 @@ export async function loadExercises(
   if (p.workoutType === 'warmup' || p.workoutType === 'cooldown') params.set('session_role', p.workoutType);
   else if (p.workoutType) params.set('workout_type', p.workoutType);
   if (p.q && p.q.trim()) params.set('q', p.q.trim());
+  if (p.bodyPart) params.set('body_part', p.bodyPart);
+  if (p.shelf) params.set('shelf', p.shelf);
   { const l = getLocale(); if (l && l !== 'en') params.set('locale', l); }
   const data = await healthRequest<{ exercises?: HealthExerciseSummary[]; total?: number }>(
     `/health/exercises?${params.toString()}`,
@@ -449,6 +461,8 @@ export async function loadTaxonomies(): Promise<HealthTaxonomies> {
     dietary_flags: raw.dietary_flags ?? [],
     collections: raw.collections ?? [],
     recipe_shelves: raw.recipe_shelves ?? [],
+    exercise_body_parts: raw.exercise_body_parts ?? [],
+    exercise_shelves: raw.exercise_shelves ?? [],
   };
 }
 
