@@ -93,7 +93,10 @@ export async function askForDay(opts: {
       goal: opts.plan.goal,
       profile,
       day: opts.day,
-      week: Math.floor((opts.day.day_index - 1) / 7) + 1,
+      // The days themselves, as the extension sends them (22 Dec 2026). This
+      // was a week NUMBER, which the route ignores, so the rest of the week
+      // was never seen.
+      week: opts.plan.days.filter((d) => Math.floor((d.day_index - 1) / 7) === Math.floor((opts.day.day_index - 1) / 7)),
       instruction: opts.instruction,
       date: dayDate(opts.plan, opts.day),
       providerApiKey: byokKey,
