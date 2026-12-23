@@ -203,7 +203,7 @@ function TaskItem({ task, onToggle, onToggleSubtask, onUpdateTask }: {
               {task.title}
             </span>
             {!isDone && task.priority !== 'medium' && task.priority !== 'low' && (
-              <span style={chip(`${PRIORITY_COLORS[task.priority]}20`, PRIORITY_COLORS[task.priority])}>{task.priority}</span>
+              <span style={chip(`${PRIORITY_COLORS[task.priority]}20`, PRIORITY_COLORS[task.priority])}>{t(`dash.tasks.priority_${task.priority}`)}</span>
             )}
           </div>
           {hasMeta && (

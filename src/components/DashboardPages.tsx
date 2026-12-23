@@ -1795,7 +1795,7 @@ function CCTasksWidget({ tasks, loading, onRefresh }: {
               width: 6, height: 6, borderRadius: '50%',
               background: PRIORITY_COLORS[task.priority] ?? '#89b4fa', display: 'inline-block',
             }} />
-            <span style={{ fontSize: 9, color: '#6c7086' }}>{task.priority}</span>
+            <span style={{ fontSize: 9, color: '#6c7086' }}>{t(`dash.tasks.priority_${task.priority}`)}</span>
             {isOverdue && (
               <span style={{ fontSize: 9, fontWeight: 500, color: '#f38ba8' }}>{t('dash.cc.overdue')}</span>
             )}
