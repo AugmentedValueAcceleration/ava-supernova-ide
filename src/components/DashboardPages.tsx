@@ -135,6 +135,7 @@ import HealthPlansPage from './HealthPlansPage';
 import { requestHealthRoomTab } from './HealthPage';
 import { MessageFeedback } from './MessageFeedback';
 import { todayLocal } from '@ava/core/dates';
+import { todayBox } from '@ava/core/tasks/today-box';
 
 /**
  * Catalogue provider id -> the name its key is stored under in localStorage.
@@ -1755,25 +1756,53 @@ function CCTasksWidget({ tasks, loading, onRefresh }: {
 }) {
   const today = todayLocal();
 
-  const todayTasks = useMemo(() => {
-    return tasks.filter(t => {
-      if (t.status === 'done' || t.status === 'archived') return false;
-      if (t.due_date && t.due_date <= today) return true;
-      if (t.status === 'in-progress') return true;
-      return false;
-    }).sort((a, b) => {
-      const priorityOrder: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
-      const aOverdue = a.due_date && a.due_date < today ? -1 : 0;
-      const bOverdue = b.due_date && b.due_date < today ? -1 : 0;
-      if (aOverdue !== bOverdue) return aOverdue - bOverdue;
-      return (priorityOrder[a.priority] ?? 2) - (priorityOrder[b.priority] ?? 2);
-    }).slice(0, 6);
-  }, [tasks, today]);
+  const box = useMemo(() => todayBox(tasks, today), [tasks, today]);
 
   const handleComplete = async (id: string) => {
     // The local store is the only store — the source the widget reads.
     try { await toggleLocalTask(id); } catch { /* ignore */ }
     onRefresh();
+  };
+
+  const row = (task: (typeof tasks)[number]) => {
+    const isOverdue = task.due_date && task.due_date < today;
+    return (
+      <div
+        key={task.id}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 8,
+          border: isOverdue ? '1px solid rgba(243,139,168,0.2)' : '1px solid color-mix(in srgb, var(--accent) 12%, transparent)',
+          background: isOverdue ? 'rgba(243,139,168,0.05)' : 'rgba(49,50,68,0.3)',
+        }}
+      >
+        {/* Complete button */}
+        <button
+          onClick={() => handleComplete(task.id)}
+          title={t('dash.cc.complete_task')}
+          style={{
+            width: 20, height: 20, borderRadius: '50%', border: '1px solid color-mix(in srgb, var(--accent) 12%, transparent)',
+            background: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center',
+            justifyContent: 'center', flexShrink: 0, color: '#6c7086', fontSize: 10,
+          }}
+        >
+          {task.status === 'in-progress' ? '\u27F3' : '\u25CB'}
+        </button>
+
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <p style={{ fontSize: 12, fontWeight: 500, color: '#cdd6f4', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{task.title}</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+            <span style={{
+              width: 6, height: 6, borderRadius: '50%',
+              background: PRIORITY_COLORS[task.priority] ?? '#89b4fa', display: 'inline-block',
+            }} />
+            <span style={{ fontSize: 9, color: '#6c7086' }}>{task.priority}</span>
+            {isOverdue && (
+              <span style={{ fontSize: 9, fontWeight: 500, color: '#f38ba8' }}>{t('dash.cc.overdue')}</span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -1785,53 +1814,18 @@ function CCTasksWidget({ tasks, loading, onRefresh }: {
     >
       {loading ? (
         <div style={{ padding: '16px 0', fontSize: 12, color: '#6c7086' }}>{t('dash.cc.loading_tasks')}</div>
-      ) : todayTasks.length === 0 ? (
+      ) : box.today.length + box.undated.length === 0 ? (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '24px 0', textAlign: 'center' }}>
           <span style={{ marginBottom: 8, color: 'var(--accent)', opacity: 0.5 }}><PhConfetti size={32} weight="duotone" /></span>
-          <p style={{ fontSize: 12, color: '#6c7086', margin: 0 }}>{t('dash.cc.no_tasks')}</p>
+          <p style={{ fontSize: 12, color: '#6c7086', margin: 0 }}>{t(box.clear ? 'dash.cc.no_tasks' : 'tasks.no_tasks_today')}</p>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {todayTasks.map(task => {
-            const isOverdue = task.due_date && task.due_date < today;
-            return (
-              <div
-                key={task.id}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 8,
-                  border: isOverdue ? '1px solid rgba(243,139,168,0.2)' : '1px solid color-mix(in srgb, var(--accent) 12%, transparent)',
-                  background: isOverdue ? 'rgba(243,139,168,0.05)' : 'rgba(49,50,68,0.3)',
-                }}
-              >
-                {/* Complete button */}
-                <button
-                  onClick={() => handleComplete(task.id)}
-                  title={t('dash.cc.complete_task')}
-                  style={{
-                    width: 20, height: 20, borderRadius: '50%', border: '1px solid color-mix(in srgb, var(--accent) 12%, transparent)',
-                    background: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center',
-                    justifyContent: 'center', flexShrink: 0, color: '#6c7086', fontSize: 10,
-                  }}
-                >
-                  {task.status === 'in-progress' ? '\u27F3' : '\u25CB'}
-                </button>
-
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <p style={{ fontSize: 12, fontWeight: 500, color: '#cdd6f4', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{task.title}</p>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                    <span style={{
-                      width: 6, height: 6, borderRadius: '50%',
-                      background: PRIORITY_COLORS[task.priority] ?? '#89b4fa', display: 'inline-block',
-                    }} />
-                    <span style={{ fontSize: 9, color: '#6c7086' }}>{task.priority}</span>
-                    {isOverdue && (
-                      <span style={{ fontSize: 9, fontWeight: 500, color: '#f38ba8' }}>{t('dash.cc.overdue')}</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          {box.today.map(row)}
+          {box.undated.length > 0 && (
+            <p style={{ fontSize: 11, color: '#6c7086', margin: '4px 2px 0' }}>{t('dash.tasks.due_none')}</p>
+          )}
+          {box.undated.map(row)}
         </div>
       )}
     </WidgetCard>
