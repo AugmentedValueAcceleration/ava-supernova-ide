@@ -94,6 +94,7 @@ import { DateField } from './MiniDatePicker';
 import { UsageTimeline } from './UsageTimeline';
 import { useLibraryFolders, useFolderSidebar, FoldersView, FolderCard, FolderDropBar, FolderSidebar, FolderGlyph, fileRef, uploadToLibrary as uploadFilesToLibrary, type FolderItem, type FolderRef } from './LibraryFolders';
 import { LessonPlayer, type PlayableLesson, type LessonStep } from './LessonPlayer';
+import { upNext } from '@ava/core/learning';
 import { LearningRoomChat, seedLearningRoom } from './LearningRoomChat';
 import { OpenDesignStudioCard } from './OpenDesignStudioCard';
 import { seedHealthRoom } from './HealthRoomChat';
@@ -9367,7 +9368,7 @@ export function LearningPage() {
               <LessonPlayer
                 lesson={playing as PlayableLesson}
                 curriculumId={selected.id || selected._id}
-                onComplete={setLocalCurricula}
+                onSaved={setLocalCurricula}
                 onClose={() => setPlayingLessonId(null)}
               />
             </div>
@@ -9376,6 +9377,13 @@ export function LearningPage() {
       }
     }
 
+    // Nothing is locked: this only points at what comes next.
+    const next = upNext<any, any>({ modules });
+    const upNextChip = (
+      <span style={{ fontSize: 9, fontWeight: 600, color: 'var(--accent)', background: 'color-mix(in srgb, var(--accent) 15%, transparent)', padding: '2px 8px', borderRadius: 999 }}>
+        {tt('learning.courses.up_next', 'Up next')}
+      </span>
+    );
     const progress = selected.progress_percent ?? selected.progress ?? 0;
     const lc = levelColors[selected.level] || levelColors.mixed;
 
@@ -9456,7 +9464,7 @@ export function LearningPage() {
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       {mod.status === 'completed' && <span style={{ fontSize: 10, color: '#34d399' }}>&#10003;</span>}
-                      {mod.status === 'locked' && <span style={{ fontSize: 10, color: '#6c7086' }}>&#x1F512;</span>}
+                      {next?.module === mod && upNextChip}
                       {mod.status === 'in_progress' && <span style={{ fontSize: 10, color: 'var(--accent)' }}>{Math.round(modProgress)}%</span>}
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6c7086" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
                         style={{ transition: 'transform 0.2s', transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)' }}>
@@ -9492,6 +9500,7 @@ export function LearningPage() {
                             }}>
                               {lesson.title}
                             </span>
+                            {next?.lesson === lesson && upNextChip}
                             {interactive && (
                               <span style={{ fontSize: 8, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: 0.5, color: 'var(--accent)' }}>
                                 interactive

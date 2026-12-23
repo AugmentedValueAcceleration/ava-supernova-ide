@@ -3,7 +3,6 @@ import { t, useLocale } from '../lib/i18n';
 import {
   CheckCircle as PhCheckCircle,
   Circle as PhCircle,
-  Lock as PhLock,
   // Still the "current lesson" glyph in the list — the collapse/expand
   // chevrons are now inline SVGs matching the Tasks rail's grip.
   CaretRight as PhCaretRight,
@@ -200,7 +199,6 @@ export function CoursePath({ curriculum }: { curriculum: any | null }) {
                   <span style={{ width: 12, fontSize: 9, color: '#6c7086' }}>{mi + 1}</span>
                   <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mod.title}</span>
                   {mod.status === 'completed' && <PhCheckCircle size={13} weight="duotone" style={{ color: '#34d399' }} />}
-                  {mod.status === 'locked' && <PhLock size={13} weight="duotone" style={{ color: '#6c7086' }} />}
                 </div>
                 {(mod.lessons ?? []).map((lesson: any, li: number) => {
                   const lid = lesson.id || lesson.title;
