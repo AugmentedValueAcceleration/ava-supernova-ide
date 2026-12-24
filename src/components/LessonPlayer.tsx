@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { saveStepProgress, saveLessonComplete } from '../lib/learning-store';
+import { saveStepProgress, saveLessonComplete, saveWarmUpAnswer } from '../lib/learning-store';
 import { getSidecar } from '../lib/sidecar';
-import { getLocale, tt } from '../lib/i18n';
+import { getLocale, t, tt, useLocale } from '../lib/i18n';
 import {
   countedSteps, hasSecondGo, isExactAnswer, isTypedPrediction, lessonScore, resumeIndex, sameOption, shuffledOptions, stepMode, stepRubric,
-  type GradeResult,
+  type GradeResult, type WarmUpItem,
 } from '@ava/core/learning';
+import { AskAva, AskAvaButton } from './AskAva';
+import { LessonLine, LessonText } from './LessonText';
 
 // Minimal local mirror of DashboardLessonStep (extension's
 // dashboard-message-types.ts). The IDE's lesson/module objects are loosely
@@ -48,6 +50,9 @@ interface Props {
    *  a lesson half way and opening it again resumes where it was left. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onSaved?: (curricula: any[]) => void;
+  /** Set when these are warm-up questions from finished lessons, in the same
+   *  order as the steps. They are recorded on those lessons, not as a new one. */
+  warmUp?: WarmUpItem[];
   onClose: () => void;
 }
 
@@ -63,7 +68,8 @@ interface Props {
  *
  * IDE inline-style idiom — mirrors the extension's LessonPlayer design.
  */
-export function LessonPlayer({ lesson, curriculumId, onSaved, onClose }: Props) {
+export function LessonPlayer({ lesson, curriculumId, warmUp, onSaved, onClose }: Props) {
+  useLocale();
   const steps = lesson.steps ?? [];
   // Resume at the first step not yet mastered — pick up where you left off.
   const [i, setI] = useState(() => resumeIndex(steps));
@@ -98,10 +104,10 @@ export function LessonPlayer({ lesson, curriculumId, onSaved, onClose }: Props) 
           background: 'rgba(26,16,40,0.4)', padding: 24, textAlign: 'center',
         }}>
           <p style={{ fontSize: 13, color: '#a6adc8', margin: 0 }}>
-            This lesson hasn&apos;t been authored as an interactive lesson yet.
+            {tt('ext.lesson.not_written', "This lesson isn't written yet.")}
           </p>
           <p style={{ fontSize: 11, color: '#6c7086', marginTop: 8 }}>
-            Ask Ava to teach this topic and she&apos;ll build it as a step-by-step loop you can play here.
+            {tt('ext.lesson.not_written_hint', "Ask Ava to teach it and she'll write it, ready to do here one step at a time.")}
           </p>
         </div>
       </div>
@@ -123,9 +129,11 @@ export function LessonPlayer({ lesson, curriculumId, onSaved, onClose }: Props) 
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: 'rgba(52,211,153,0.12)', fontSize: 26, color: '#34d399',
           }}>&#10003;</div>
-          <h2 style={{ fontSize: 18, fontWeight: 700, color: '#fff', margin: 0 }}>You did it</h2>
+          <h2 style={{ fontSize: 18, fontWeight: 700, color: '#fff', margin: 0 }}>{tt('ext.lesson.you_did_it', 'You did it')}</h2>
           <p style={{ fontSize: 13, color: '#a6adc8', marginTop: 8 }}>
-            You worked through every step yourself — that&apos;s the skill, not the reading.
+            {warmUp
+              ? tt('ext.lesson.warm_up_done', 'Warm-up done. Ready when you are.')
+              : tt('ext.lesson.finished', "You worked through every step yourself. That's the skill, not the reading.")}
           </p>
           {/* What it came to. This feeds the course score, and the course score
               is what a certificate states, so saying it here is also saying
@@ -133,8 +141,8 @@ export function LessonPlayer({ lesson, curriculumId, onSaved, onClose }: Props) 
           {result && (
             <p style={{ fontSize: 12, color: '#6c7086', marginTop: 12 }}>
               {result.mastered === result.total
-                ? 'Every step mastered.'
-                : `${result.mastered}/${result.total} steps mastered — the rest are worth another look.`}
+                ? tt('ext.lesson.all_mastered', 'Every step mastered.')
+                : `${result.mastered}/${result.total} ${tt('ext.lesson.steps_mastered', 'steps mastered')} — ${tt('ext.lesson.revisit_hint', 'the rest are worth another look.')}`}
             </p>
           )}
           <button
@@ -145,7 +153,7 @@ export function LessonPlayer({ lesson, curriculumId, onSaved, onClose }: Props) 
               padding: '8px 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer',
             }}
           >
-            Back to course
+            {tt('ext.lesson.back_to_course', 'Back to course')}
           </button>
         </div>
       </div>
@@ -154,7 +162,9 @@ export function LessonPlayer({ lesson, curriculumId, onSaved, onClose }: Props) 
 
   const step = steps[i];
   const handleStepDone = (result: StepResult) => {
-    if (curriculumId) {
+    if (curriculumId && warmUp) {
+      void saveWarmUpAnswer(curriculumId, warmUp, i, result.status, result.lastAttempt).then((c) => { if (c.length) onSaved?.(c); });
+    } else if (curriculumId) {
       void saveStepProgress(curriculumId, lesson.id, step.id, result.status, result.lastAttempt, result.goes).then((c) => { if (c.length) onSaved?.(c); });
     }
     const settled = { ...outcomes, [step.id]: result.status };
@@ -175,7 +185,7 @@ export function LessonPlayer({ lesson, curriculumId, onSaved, onClose }: Props) 
       const mastered = counted.filter((s) => s.status === 'mastered').length;
       const score = lessonScore(played);
       const minutes = Math.round((Date.now() - openedAt) / 60000);
-      if (curriculumId) void saveLessonComplete(curriculumId, lesson.id, score, minutes).then((c) => { if (c.length) onSaved?.(c); });
+      if (curriculumId && !warmUp) void saveLessonComplete(curriculumId, lesson.id, score, minutes).then((c) => { if (c.length) onSaved?.(c); });
       setResult(counted.length > 0 ? { mastered, total: counted.length } : null);
       setDone(true);
     } else {
@@ -232,6 +242,7 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
   const faulty = mode === 'faulty';
   const hasOptions = (step.interaction.options?.length ?? 0) > 0;
   const [answerShown, setAnswerShown] = useState(false);
+  const [asking, setAsking] = useState(false);
   const isDeterministic = mode !== 'write';
   const correct = isDeterministic && picked !== null && sameOption(picked, step.interaction.answer ?? '');
   // No rubric means there is nothing to grade against. The step still plays,
@@ -243,11 +254,12 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
   // A reply can arrive after they have moved on; the card is gone by then.
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const about = {
+    teach: step.teach, prompt: step.interaction.prompt, options: step.interaction.options ?? [],
+    answer: step.interaction.answer ?? '', lessonTitle, locale: getLocale(),
+  };
   const coach = (want: 'hint' | 'why', opt: string) => {
-    void getSidecar().coachStep(step.id, {
-      want, teach: step.teach, prompt: step.interaction.prompt, options: step.interaction.options ?? [],
-      answer: step.interaction.answer ?? '', picked: opt, lessonTitle, locale: getLocale(),
-    }).then((said) => { if (said && live.current) (want === 'hint' ? setHint : setWhy)(said); });
+    void getSidecar().coachStep(step.id, { ...about, want, picked: opt }).then((said) => { if (said && live.current) (want === 'hint' ? setHint : setWhy)(said); });
   };
   // Wrong the first time earns a hint and a second go; the answer comes after
   // that. The course's own explanation usually gives it away, so it waits.
@@ -297,8 +309,8 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
     // either way — neither is a reason to mark them down.
     setGradeError(
       outcome.reason === 'no_rubric'
-        ? 'This step has no marking guide yet, so it cannot be graded. That is the course to fix, not your answer.'
-        : outcome.error,
+        ? tt('ext.lesson.no_rubric', 'This step has no marking guide yet, so it cannot be graded. That is the course to fix, not your answer.')
+        : gradeFailed(outcome.reason, outcome.error),
     );
   }
 
@@ -308,18 +320,14 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
       background: 'rgba(26,16,40,0.6)', padding: 20,
     }}>
       {/* Teach */}
-      <p style={{ whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.6, color: '#fff', margin: 0 }}>
-        {step.teach}
-      </p>
+      <LessonText text={step.teach} style={{ fontSize: 13, lineHeight: 1.6, color: '#fff' }} />
 
       {/* Do */}
       <div style={{
         marginTop: 16, borderRadius: 10, border: '1px solid color-mix(in srgb, var(--accent) 12%, transparent)',
         background: 'rgba(17,17,27,0.4)', padding: 12,
       }}>
-        <p style={{ marginTop: 0, marginBottom: 10, fontSize: 12, fontWeight: 500, color: '#a6adc8' }}>
-          {step.interaction.prompt}
-        </p>
+        <LessonText text={step.interaction.prompt} style={{ marginBottom: 10, fontSize: 12, lineHeight: 1.6, fontWeight: 500, color: '#a6adc8' }} />
 
         {/* choice / predict — option buttons, checked locally */}
         {isDeterministic && hasOptions && (
@@ -341,7 +349,7 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
                     background: showRight ? 'rgba(52,211,153,0.08)' : showWrong ? 'rgba(248,113,113,0.08)' : 'transparent',
                   }}
                 >
-                  {opt}
+                  <LessonLine text={opt} />
                 </button>
               );
             })}
@@ -394,7 +402,7 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
               background: 'color-mix(in srgb, var(--accent) 5%, transparent)', padding: 12,
             }}>
               <p style={{ margin: 0, fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--accent)' }}>{tt('ext.lesson.hint', 'Hint')}</p>
-              <p style={{ marginTop: 4, marginBottom: 0, fontSize: 12, lineHeight: 1.6, color: '#fff', whiteSpace: 'pre-wrap' }}>{hint}</p>
+              <LessonText text={hint} style={{ marginTop: 4, fontSize: 12, lineHeight: 1.6, color: '#fff' }} />
             </div>
           )}
         </div>
@@ -402,14 +410,15 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
 
       {/* Feedback */}
       {isDeterministic && !faulty && picked !== null && (
-        <p style={{ marginTop: 12, fontSize: 12, lineHeight: 1.6, color: correct ? '#34d399' : '#f87171' }}>
-          {correct
-            ? (step.feedback?.correct || 'Right.')
-            : (step.feedback?.incorrect || why || `Not quite — the answer is "${step.interaction.answer}".`)}
-        </p>
+        <LessonText
+          style={{ marginTop: 12, fontSize: 12, lineHeight: 1.6, color: correct ? '#34d399' : '#f87171' }}
+          text={correct
+            ? (step.feedback?.correct || tt('ext.lesson.right', 'Right.'))
+            : (step.feedback?.incorrect || why || t('ext.lesson.not_quite', { answer: step.interaction.answer ?? '' }))}
+        />
       )}
       {grading && (
-        <p style={{ marginTop: 12, fontSize: 12, color: '#6c7086' }}>Reading your answer{'\u2026'}</p>
+        <p style={{ marginTop: 12, fontSize: 12, color: '#6c7086' }}>{tt('ext.lesson.grading', 'Reading your answer…')}</p>
       )}
       {!grading && grade && (
         <div style={{
@@ -421,18 +430,18 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
             margin: 0, fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5,
             color: grade.verdict === 'strong' ? '#34d399' : grade.verdict === 'partial' ? '#fbbf24' : '#f87171',
           }}>
-            {grade.verdict === 'strong' ? 'That holds up' : grade.verdict === 'partial' ? 'Part of the way there' : 'Not yet'}
+            {grade.verdict === 'strong' ? tt('ext.lesson.verdict_strong', 'That holds up')
+              : grade.verdict === 'partial' ? tt('ext.lesson.verdict_partial', 'Part of the way there')
+                : tt('ext.lesson.verdict_weak', 'Not yet')}
           </p>
           {grade.feedback && (
-            <p style={{ marginTop: 4, marginBottom: 0, fontSize: 12, lineHeight: 1.6, color: '#cdd6f4', whiteSpace: 'pre-wrap' }}>
-              {grade.feedback}
-            </p>
+            <LessonText text={grade.feedback} style={{ marginTop: 4, fontSize: 12, lineHeight: 1.6, color: '#cdd6f4' }} />
           )}
           {grade.met.length > 0 && (
             <ul style={{ margin: '8px 0 0 0', padding: 0, listStyle: 'none' }}>
               {grade.met.map((m, k) => (
                 <li key={`met-${k}`} style={{ fontSize: 11, lineHeight: 1.6, color: '#a6adc8' }}>
-                  <span style={{ color: '#34d399' }}>{'\u2713'}</span> {m}
+                  <span style={{ color: '#34d399' }}>{'\u2713'}</span> <LessonLine text={m} />
                 </li>
               ))}
             </ul>
@@ -441,7 +450,7 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
             <ul style={{ margin: '8px 0 0 0', padding: 0, listStyle: 'none' }}>
               {grade.missing.map((m, k) => (
                 <li key={`missing-${k}`} style={{ fontSize: 11, lineHeight: 1.6, color: '#a6adc8' }}>
-                  <span style={{ color: '#fbbf24' }}>{'\u2192'}</span> {m}
+                  <span style={{ color: '#fbbf24' }}>{'\u2192'}</span> <LessonLine text={m} />
                 </li>
               ))}
             </ul>
@@ -455,7 +464,7 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
           move on. Never silently mastered. */}
       {!isDeterministic && !gradable && revealed && (
         <p style={{ marginTop: 12, fontSize: 12, lineHeight: 1.6, color: '#6c7086' }}>
-          This step has no marking guide yet, so it is yours to judge. Read it back against what the step asked for.
+          {tt('ext.lesson.self_check', 'This step has no marking guide yet, so it is yours to judge. Read it back against what the step asked for.')}
         </p>
       )}
       {/* The rubric sits ALONGSIDE the verdict, not instead of it: the learner
@@ -467,11 +476,9 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
           background: 'color-mix(in srgb, var(--accent) 5%, transparent)', padding: 12,
         }}>
           <p style={{ margin: 0, fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--accent)' }}>
-            What a strong answer has
+            {tt('ext.lesson.strong_answer', 'What a strong answer has')}
           </p>
-          <p style={{ marginTop: 4, marginBottom: 0, fontSize: 12, lineHeight: 1.6, color: '#a6adc8' }}>
-            {step.interaction.evaluation}
-          </p>
+          <LessonText text={step.interaction.evaluation} style={{ marginTop: 4, fontSize: 12, lineHeight: 1.6, color: '#a6adc8' }} />
         </div>
       )}
 
@@ -489,31 +496,40 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
           <p style={{ margin: 0, fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--accent)' }}>
             {tt('ext.lesson.the_answer', 'The answer')}
           </p>
-          <p style={{ marginTop: 4, marginBottom: 0, fontSize: 12, lineHeight: 1.6, color: '#fff', whiteSpace: 'pre-wrap' }}>
-            {step.interaction.answer}
-          </p>
+          <LessonText text={step.interaction.answer} style={{ marginTop: 4, fontSize: 12, lineHeight: 1.6, color: '#fff' }} />
           {(step.feedback?.correct || step.feedback?.incorrect) && (
-            <p style={{ marginTop: 4, marginBottom: 0, fontSize: 12, lineHeight: 1.6, color: '#a6adc8', whiteSpace: 'pre-wrap' }}>
-              {faulty ? step.feedback.correct || step.feedback.incorrect : step.feedback.incorrect || step.feedback.correct}
-            </p>
+            <LessonText
+              style={{ marginTop: 4, fontSize: 12, lineHeight: 1.6, color: '#a6adc8' }}
+              text={faulty ? step.feedback.correct || step.feedback.incorrect : step.feedback.incorrect || step.feedback.correct}
+            />
           )}
         </div>
       )}
 
+      {/* Asking never changes the mark, and until the answer is showing she won't say it. */}
+      {asking && (
+        <AskAva ask={(question, before) => getSidecar().coachStep(step.id, {
+          ...about, want: 'ask', question, before, evaluation: typed ? '' : step.interaction.evaluation ?? '',
+          answered: picked !== null || answerShown || !!grade?.mastered,
+          picked: picked ?? ruledOut ?? (isDeterministic || text === step.interaction.starter ? '' : text),
+        })} />
+      )}
+
       {/* Action */}
-      <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
+      <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <AskAvaButton open={asking} onClick={() => setAsking((v) => !v)} />
         {isDeterministic ? (
           <ActionButton
             disabled={picked === null && hasOptions}
             onClick={() => onDone({ status: correct ? 'mastered' : 'attempted', lastAttempt: picked, goes: ruledOut ? 2 : 1 })}
-            label="Continue"
+            label={tt('ext.lesson.continue', 'Continue')}
           />
         ) : grade?.mastered ? (
           /* Mastery comes from the verdict, never from pressing Continue. */
           <ActionButton
             disabled={false}
             onClick={() => onDone({ status: 'mastered', lastAttempt: text, goes: goes.current })}
-            label="Continue"
+            label={tt('ext.lesson.continue', 'Continue')}
           />
         ) : answerShown ? (
           /* They asked to see it, so it is not mastered yet. */
@@ -540,7 +556,7 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
             <ActionButton
               disabled={text.trim().length === 0}
               onClick={() => void askForGrade()}
-              label="Try again"
+              label={tt('ext.lesson.try_again', 'Try again')}
             />
           </div>
         ) : !gradable && revealed ? (
@@ -549,13 +565,13 @@ function StepCard({ step, lessonTitle, onDone }: { step: LessonStep; lessonTitle
           <ActionButton
             disabled={false}
             onClick={() => onDone({ status: 'attempted', lastAttempt: text, goes: Math.max(1, goes.current) })}
-            label="Continue"
+            label={tt('ext.lesson.continue', 'Continue')}
           />
         ) : (
           <ActionButton
             disabled={text.trim().length === 0 || grading}
             onClick={() => (gradable ? void askForGrade() : setRevealed(true))}
-            label={grading ? 'Checking\u2026' : 'Check'}
+            label={grading ? tt('ext.lesson.checking', 'Checking…') : tt('ext.lesson.check', 'Check')}
           />
         )}
       </div>
@@ -579,6 +595,13 @@ function ActionButton({ disabled, onClick, label }: { disabled: boolean; onClick
       {label}
     </button>
   );
+}
+
+/** Why grading failed, in their language. A provider's own words are kept after ours: "quota exceeded" is worth knowing. */
+function gradeFailed(reason?: string, detail?: string): string {
+  if (reason === 'no_model') return tt('ext.lesson.no_model', 'No model is chosen yet, so this cannot be marked. Pick one, or add a key in Settings. Your answer is untouched.');
+  const said = tt('ext.lesson.grade_failed', 'Grading did not come back. Your answer is untouched.');
+  return detail && !reason ? `${said} (${detail})` : said;
 }
 
 function BackBar({ onClose, title, progress }: { onClose: () => void; title: string; progress: string }) {

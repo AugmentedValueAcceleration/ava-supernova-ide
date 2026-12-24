@@ -94,8 +94,9 @@ import { DateField } from './MiniDatePicker';
 import { UsageTimeline } from './UsageTimeline';
 import { useLibraryFolders, useFolderSidebar, FoldersView, FolderCard, FolderDropBar, FolderSidebar, FolderGlyph, fileRef, uploadToLibrary as uploadFilesToLibrary, type FolderItem, type FolderRef } from './LibraryFolders';
 import { LessonPlayer, type PlayableLesson, type LessonStep } from './LessonPlayer';
-import { upNext } from '@ava/core/learning';
+import { upNext, warmUpLesson, type WarmUpItem } from '@ava/core/learning';
 import { LearningRoomChat, seedLearningRoom } from './LearningRoomChat';
+import { WorthALook } from './WorthALook';
 import { OpenDesignStudioCard } from './OpenDesignStudioCard';
 import { seedHealthRoom } from './HealthRoomChat';
 import { CoursePath } from './CoursePath';
@@ -9284,6 +9285,13 @@ export function LearningPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
   const [playingLessonId, setPlayingLessonId] = useState<string | null>(null);
+  // Held while it is played: each answer changes what is due.
+  const [warmUp, setWarmUp] = useState<{ courseId: string; lesson: PlayableLesson; items: WarmUpItem[] } | null>(null);
+  const startWarmUp = (course: any) => {
+    const { items, steps } = warmUpLesson(course);
+    if (steps.length === 0) return;
+    setWarmUp({ courseId: course.id || course._id, items, lesson: { id: 'warm-up', title: tt('learning.courses.warm_up', 'Quick warm-up'), type: 'recap', status: 'not_started', score: null, steps } });
+  };
 
   // LOCAL-ONLY: the user's curriculums + progress live ONLY in the account-scoped
   // ~/.ava/.../learning.json (the same file the CLI, extension and @ava/core use),
@@ -9309,6 +9317,8 @@ export function LearningPage() {
   const typeIcons: Record<string, PhosphorIcon> = {
     concept: PhBook, exercise: PhCode, project: PhWrench, quiz: PhQuestion, recap: PhArrowsClockwise,
   };
+
+  const levelName = (level?: string) => t(`dash.learning.level_${level && levelColors[level] ? level : 'mixed'}`);
 
   const inProgress = curricula.filter((c: any) => c.status === 'active' || c.status === 'in_progress').length;
   const completedCount = curricula.filter((c: any) => c.status === 'completed').length;
@@ -9351,6 +9361,16 @@ export function LearningPage() {
   // danger-tinted variant for delete (same shape, clearly destructive).
   const cardBtnStyle: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 7, border: '1px solid color-mix(in srgb, var(--accent) 40%, transparent)', background: 'color-mix(in srgb, var(--accent) 10%, transparent)', color: 'var(--accent)', padding: '6px 12px', fontSize: 11, fontWeight: 600, cursor: 'pointer' };
   const dangerBtnStyle: React.CSSProperties = { ...cardBtnStyle, border: '1px solid rgba(243,139,168,0.4)', background: 'rgba(243,139,168,0.1)', color: '#f38ba8' };
+
+  if (warmUp) {
+    return (
+      <div style={pageWrapper}>
+        <div style={{ width: '100%' }}>
+          <LessonPlayer lesson={warmUp.lesson} curriculumId={warmUp.courseId} warmUp={warmUp.items} onSaved={setLocalCurricula} onClose={() => setWarmUp(null)} />
+        </div>
+      </div>
+    );
+  }
 
   // Detail view
   if (selected) {
@@ -9399,7 +9419,7 @@ export function LearningPage() {
             onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = '#cdd6f4'; }}
             onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = '#6c7086'; }}
           >
-            &larr; Back to Learning
+            &larr; {t('dash.learning.back')}
           </button>
 
           <div style={{ marginBottom: 20 }}>
@@ -9408,7 +9428,7 @@ export function LearningPage() {
                 fontSize: 9, fontWeight: 700, textTransform: 'uppercase' as const,
                 color: lc.color, background: lc.bg, padding: '3px 10px', borderRadius: 12,
               }}>
-                {selected.level || 'mixed'}
+                {levelName(selected.level)}
               </span>
               {selected.estimated_hours && (
                 <span style={{ fontSize: 10, color: '#6c7086' }}>~{selected.estimated_hours}h</span>
@@ -9424,7 +9444,7 @@ export function LearningPage() {
             {/* Progress bar */}
             <div style={{ marginTop: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                <span style={{ fontSize: 10, color: '#6c7086' }}>Progress</span>
+                <span style={{ fontSize: 10, color: '#6c7086' }}>{t('dash.learning.progress')}</span>
                 <span style={{ fontSize: 10, fontWeight: 600, color: '#cdd6f4' }}>{Math.round(progress)}%</span>
               </div>
               <div style={{ height: 6, background: 'rgba(49, 34, 68, 0.5)', borderRadius: 3, overflow: 'hidden' }}>
@@ -9435,6 +9455,7 @@ export function LearningPage() {
                 }} />
               </div>
             </div>
+            <WorthALook course={selected} onWarmUp={() => startWarmUp(selected)} />
           </div>
 
           {/* Modules */}
@@ -9503,7 +9524,7 @@ export function LearningPage() {
                             {next?.lesson === lesson && upNextChip}
                             {interactive && (
                               <span style={{ fontSize: 8, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: 0.5, color: 'var(--accent)' }}>
-                                interactive
+                                {tt('learning.courses.interactive', 'interactive')}
                               </span>
                             )}
                             {lesson.status === 'completed' && <span style={{ color: '#34d399' }}>&#10003;</span>}
@@ -9623,7 +9644,7 @@ export function LearningPage() {
                                 fontSize: 8, fontWeight: 700, textTransform: 'uppercase' as const,
                                 color: lc.color, background: lc.bg, padding: '2px 8px', borderRadius: 10,
                               }}>
-                                {curr.level || 'mixed'}
+                                {levelName(curr.level)}
                               </span>
                               {curr.subject && <span style={{ fontSize: 10, color: '#6c7086' }}>{curr.subject}</span>}
                               {isActive && (
@@ -9642,16 +9663,18 @@ export function LearningPage() {
                                 transition: 'width 0.3s',
                               }} />
                             </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                               <span style={{ fontSize: 9, color: '#6c7086' }}>
-                                {isCompleted ? t('learning.courses.completed') : `${Math.round(progress)}% complete`}
+                                {isCompleted ? t('learning.courses.completed') : t('dash.learning.pct_complete', { pct: Math.round(progress) })}
                               </span>
                               {moduleCount > 0 && <span style={{ fontSize: 9, color: '#6c7086' }}>{moduleCount} {t('dash.learning.modules')}</span>}
                               {lessonCount > 0 && <span style={{ fontSize: 9, color: '#6c7086' }}>{lessonCount} {t('dash.learning.lessons')}</span>}
                             </div>
 
+                            <WorthALook course={curr} onWarmUp={() => startWarmUp(curr)} />
+
                             {/* Actions — all matching pills; delete behind an inline confirm */}
-                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 12 }}>
                               {confirmingDelete === id ? (
                                 <>
                                   <span style={{ fontSize: 11, color: '#a6adc8' }}>{t('learning.courses.delete_confirm')}</span>

@@ -205,7 +205,7 @@ type EventListener = (event: SidecarEvent) => void;
 
 /** Why grading could not produce a verdict. `no_rubric` is a hole in the
  *  COURSE and must never be shown to the learner as a failed answer. */
-export type GradeFailureReason = 'no_rubric' | 'empty_answer' | 'unreadable';
+export type GradeFailureReason = 'no_rubric' | 'empty_answer' | 'unreadable' | 'no_model';
 
 export interface GradeOpenAnswerRequest {
   /** Which step this verdict belongs to — replies are matched on it. */
@@ -740,7 +740,7 @@ export class SidecarManager {
         const e = ev as unknown as { stepId?: string; want?: string; text?: string | null };
         if (e.stepId === stepId && e.want === request.want) finish(e.text ?? null);
       };
-      const timer = window.setTimeout(() => finish(null), 30000);
+      const timer = window.setTimeout(() => finish(null), request.want === 'ask' ? 60000 : 30000);
       this.on('step_coached', listener);
       void this.send({ cmd: 'coach_step', stepId, request }).catch(() => finish(null));
     });

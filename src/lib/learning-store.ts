@@ -11,7 +11,7 @@
 // copies a course into this local store.
 
 import { readTextFile, writeTextFile, mkdir, BaseDirectory } from '@tauri-apps/plugin-fs';
-import { finishLesson, recordStep } from '@ava/core/learning';
+import { finishLesson, recordStep, recordWarmUp, type WarmUpItem } from '@ava/core/learning';
 import { dataRoot } from './data-root';
 
 // Account-scoped path — ~/.ava/users/<id>/learning.json when signed in (the SAME
@@ -145,6 +145,21 @@ export async function saveStepProgress(
       const curriculums = await readLocalLearning();
       const lesson = locateLesson(curriculums, curriculumId, lessonId);
       if (!lesson || !recordStep(lesson, stepId, status, lastAttempt, goes)) return [];
+      await writeLocalCurriculums(curriculums);
+      return curriculums;
+    } catch { return []; } // best-effort: never block the lesson
+  });
+}
+
+/** Record one warm-up answer on the finished lesson its question came from. */
+export async function saveWarmUpAnswer(
+  curriculumId: string, items: WarmUpItem[], index: number, result: 'attempted' | 'mastered', answer: string | null,
+): Promise<any[]> {
+  return inTurn(async () => {
+    try {
+      const curriculums = await readLocalLearning();
+      const curr = curriculums.find((c) => c?.id === curriculumId);
+      if (!curr || !recordWarmUp(curr, items, index, result, answer)) return [];
       await writeLocalCurriculums(curriculums);
       return curriculums;
     } catch { return []; } // best-effort: never block the lesson

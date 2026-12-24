@@ -116,7 +116,7 @@ export function CoursePath({ curriculum }: { curriculum: any | null }) {
   }, [curriculum]);
 
   const seedLesson = (title: string) => {
-    try { window.dispatchEvent(new CustomEvent('ava-learning-seed', { detail: `Let's do: ${title}` })); } catch { /* no window */ }
+    try { window.dispatchEvent(new CustomEvent('ava-learning-seed', { detail: t('learning.path.lets_do', { lesson: title }) })); } catch { /* no window */ }
   };
 
   const gripStyle: React.CSSProperties = {

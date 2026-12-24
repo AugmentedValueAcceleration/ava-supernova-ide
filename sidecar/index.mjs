@@ -4248,7 +4248,7 @@ async function handleGradeOpenAnswer(data) {
   const provider = globalThis._activeProvider;
   const model = globalThis._currentModel;
   if (!provider || !model) {
-    emit({ event: 'open_answer_graded', stepId, ok: false, error: 'No model is configured yet, so your answer cannot be graded.' });
+    emit({ event: 'open_answer_graded', stepId, ok: false, reason: 'no_model', error: 'No model is configured yet, so your answer cannot be graded.' });
     return;
   }
 
