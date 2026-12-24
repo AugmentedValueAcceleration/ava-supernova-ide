@@ -66,7 +66,8 @@ Same engine as the CLI and the VS Code extension — so everything you learn in 
 - **Knowledge packs** — toggle domain expertise on/off in the chat bar; the system prompt rebuilds live, no restart.
 - **20 languages, live** — the whole interface translates, not just the chat, and switches the moment you change language — no restart, and Ava's replies follow too. Courses, curated health plans, recipes, exercises and release notes arrive in your language, and what Ava saves for you (tasks, plans, memories) is written in it. Pick your language right from the welcome flow. Dates format the way your language writes them.
 - **Memory you can read and edit** — a core page about you, facts, open threads and what happened each day, in plain files on your computer. What you say is kept; what she only noticed waits for your yes.
-- **Talk or Build** — a switch next to Send. On Talk she reads and researches but changes nothing; on Build she's free to make it.
+- **Talk or Build** — a switch next to Send. On Talk she reads and researches but changes nothing; on Build she's free to make it. Learning has a Talk | Learn switch and Health & Nutrition a Talk | Plan one: on Talk you can ask anything, and your lessons, courses and plans stay as they are.
+- **Lessons that let you think** — one step at a time, with a second go and a hint before the answer, Ask Ava on every step, and a short warm-up on what is worth another look.
 - **Honesty gate** — completion/state claims are checked against the verifying tools run that turn; an unbacked claim is flagged rather than stated as fact. Always on, no off-switch.
 - **Help when you need it** — our [Discord](https://discord.gg/bbtnKMW4rf) for questions, bugs and ideas, or email [support@avasupernova.com](mailto:support@avasupernova.com).
 
