@@ -3606,8 +3606,9 @@ async function handleMessage(data) {
   // nothing. Only meaningful in work mode — every other mode decides for
   // itself whether it builds. The Talk prefix carries its own tag, which is
   // what core's tool gate reads.
-  // The Creative Studio has its own switch (17 Dec 2026), same rule.
-  const talk = (activeLane === 'design' || (!inRoom && currentMode === 'work')) && data.talk === true;
+  // The Creative Studio has its own switch (17 Dec 2026), and so do Learning
+  // (Talk | Learn) and Health (Talk | Plan) (24 Dec 2026), same rule.
+  const talk = (activeLane === 'design' || activeLane === 'learning' || activeLane === 'health' || (!inRoom && currentMode === 'work')) && data.talk === true;
   // The brainstormed plans assigned to the open project, read fresh each turn
   // (plan 2026-11-17-brainstorm, Phase 4) — Code (Build or Talk) and Plan.
   const plansContext = !inRoom && (currentMode === 'work' || currentMode === 'plan')
@@ -3732,11 +3733,11 @@ async function handleMessage(data) {
     // The kit for this project reaches her every turn (see the extension's note).
     const designKitSummary = activeLane === 'design' ? await core.kitForProject(globalThis.__avaProjectRoot).then(core.brandKitSummary).catch(() => undefined) : undefined;
     const effectiveContent = activeLane === 'health'
-      ? getHealthRoomPrefix(typeof data.content === 'string' && data.content ? data.content : 'Help me with a plan.', getHealthProfileSummary(), getHealthPlansSummary(), getTrainingLogSummary())
+      ? getHealthRoomPrefix(typeof data.content === 'string' && data.content ? data.content : 'Help me with a plan.', getHealthProfileSummary(), getHealthPlansSummary(), getTrainingLogSummary(), talk)
       : activeLane === 'design'
       ? getDesignStudioPrefix(typeof data.content === 'string' && data.content ? data.content : 'Help me design an icon.', designKitSummary, ['video', 'voice', 'icon', 'image', 'logo', 'model', 'gimp', 'brandkit'].includes(data.designRoom) ? data.designRoom : 'icon', typeof data.designPanel === 'string' && data.designPanel.trim() ? data.designPanel.trim() : undefined, designProjectContext, talk)
       : activeLane === 'learning'
-      ? getTeachModePrefix(typeof data.content === 'string' && data.content ? data.content : 'Teach me something.', getLearningContext())
+      ? getTeachModePrefix(typeof data.content === 'string' && data.content ? data.content : 'Teach me something.', getLearningContext(), talk)
       : activeLane === 'brainstorm'
       // The room tells Ava which brainstorm this thread is and what's in it (plan 2026-11-17-brainstorm).
       ? getBrainstormModePrefix(typeof data.content === 'string' && data.content ? data.content : 'Help me brainstorm.', resolveProjectsHome(),
@@ -3757,9 +3758,7 @@ async function handleMessage(data) {
       // role:'error' — and it claimed "Images will be ignored", which was false
       // whenever the vision bridge relayed them through a describer model.
       const parts = [];
-      const withDoc = openDocPrefix && effectiveContent
-        ? `${openDocPrefix}\n\n${effectiveContent}`
-        : effectiveContent;
+      const withDoc = effectiveContent ? core.withNoteAfterTag(effectiveContent, openDocPrefix) : effectiveContent;
       const baseContent = combinedDesktopPrefix && withDoc
         ? `${combinedDesktopPrefix}\n\n${withDoc}`
         : withDoc;
@@ -3796,9 +3795,7 @@ async function handleMessage(data) {
       }
       conversation.addUserMessage(parts.length > 0 ? parts : (prefixedContent ?? effectiveContent));
     } else {
-      const withDoc = openDocPrefix && effectiveContent
-        ? `${openDocPrefix}\n\n${effectiveContent}`
-        : effectiveContent;
+      const withDoc = effectiveContent ? core.withNoteAfterTag(effectiveContent, openDocPrefix) : effectiveContent;
       const baseContent = combinedDesktopPrefix && withDoc
         ? `${combinedDesktopPrefix}\n\n${withDoc}`
         : withDoc;
@@ -3846,8 +3843,8 @@ async function handleMessage(data) {
     // sends the room's mode): it used to take the MAIN chat's mode, so a
     // Brainstorm room turn ran the work team whenever the main chat was on Code.
     const teamMode = activeLane === 'brainstorm' ? 'brainstorm' : activeLane === 'learning' ? 'teach' : talk ? 'plan' : currentMode;
-    // No team for a studio conversation: those personas plan code.
-    if (!(talk && activeLane === 'design') && conductor && conductor.needsOrchestration(data.content, teamMode)) {
+    // No team for a conversation in a room: those personas plan code.
+    if (!(talk && inRoom) && conductor && conductor.needsOrchestration(data.content, teamMode)) {
       emit({ event: 'orchestration_start', mode: teamMode });
       try {
         conductorContext = await conductor.orchestrate(
@@ -4675,11 +4672,11 @@ function handleClear(data) {
 
 /**
  * The Talk switch on a message sent while she works counts from her next step:
- * Code's for a main-chat run, the studio's for a studio run. Anything else
+ * Code's for a main-chat run, a room's for a run in that room. Anything else
  * says nothing about the switch. Mirrors the extension.
  */
 function talkMidRun(data) {
-  if (data.surface === 'design') return activeLane === 'design' ? data.talk === true : undefined;
+  if (['design', 'learning', 'health'].includes(data.surface)) return activeLane === data.surface ? data.talk === true : undefined;
   const main = !data.surface || data.surface === 'main';
   return main && activeLane === 'main' && currentMode === 'work' ? data.talk === true : undefined;
 }

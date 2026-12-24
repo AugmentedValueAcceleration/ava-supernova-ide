@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { t, useLocale } from '../lib/i18n';
+import { t, tt, useLocale } from '../lib/i18n';
+import { setRoomTalk, useRoomTalk } from '../lib/room-talk';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
 import { RoomModelPicker } from './RoomModelPicker';
 import { OpenDesignStudioCard } from './OpenDesignStudioCard';
@@ -75,6 +76,7 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
   useLocale();
   const [messages, setMessages] = useState<RoomMessage[]>(() => roomCache.get(courseId || LOBBY) ?? readRoomMessages(courseId) ?? []);
   const [input, setInput] = useState('');
+  const [talk, setTalk] = useRoomTalk('learning');
   const [streaming, setStreaming] = useState(false);
   const [attachments, setAttachments] = useState<RoomAttachment[]>([]);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
@@ -160,7 +162,7 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
 
   useEffect(() => { if (active) endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, active, pendingConfirm]);
 
-  const send = useCallback((raw: string) => {
+  const send = useCallback((raw: string, talkNow = false) => {
     const text = raw.trim();
     if ((!text && attachments.length === 0) || streaming) return;
     const atts = attachments.length ? attachments : undefined;
@@ -177,7 +179,7 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
     const history = messagesRef.current
       .filter((m) => (m.role === 'user' || m.role === 'ava') && m.text.trim())
       .map((m) => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text }));
-    getSidecar().sendMessage(text || '(see attachment)', atts, history.length ? history : undefined, 'learning', courseId).catch(() => setStreaming(false));
+    getSidecar().sendMessage(text || '(see attachment)', atts, history.length ? history : undefined, 'learning', courseId, undefined, undefined, talkNow).catch(() => setStreaming(false));
   }, [streaming, courseId, attachments]);
 
   const handleAttach = useCallback(() => {
@@ -198,7 +200,7 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
   const removeAttachment = useCallback((idx: number) => setAttachments((prev) => prev.filter((_, i) => i !== idx)), []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input); }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input, talk); }
   };
 
   // Course-path sidebar seeds a lesson via this window event — send it straight
@@ -206,7 +208,7 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
   useEffect(() => {
     const onSeed = (e: Event) => {
       const text = (e as CustomEvent).detail as string;
-      if (text) send(text);
+      if (text) { setRoomTalk('learning', false); send(text); }
     };
     window.addEventListener('ava-learning-seed', onSeed);
     return () => window.removeEventListener('ava-learning-seed', onSeed);
@@ -222,6 +224,7 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
     if (active && pendingLearningSeed && !streaming) {
       const seed = pendingLearningSeed;
       pendingLearningSeed = null;
+      setRoomTalk('learning', false); // they asked for something to be done
       const history = messagesRef.current
         .filter((m) => (m.role === 'user' || m.role === 'ava') && m.text.trim())
         .map((m) => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text }));
@@ -371,7 +374,7 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
             rows={1}
-            placeholder={t('learning.room.starter.subheading')}
+            placeholder={talk ? tt('dash.room.learn.placeholder', 'Ask me anything — your lesson will wait') : t('learning.room.starter.subheading')}
             style={{ flex: 1, resize: 'none', minHeight: 38, maxHeight: 160, borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent) 25%, transparent)', background: 'rgba(26,16,40,0.5)', color: '#cdd6f4', padding: '9px 12px', fontSize: 13, outline: 'none', fontFamily: 'inherit' }}
           />
           <button
@@ -383,10 +386,27 @@ export function LearningRoomChat({ active, courseId }: { active: boolean; course
           >
             <PhPaperclip size={17} weight="duotone" />
           </button>
+          {/* Talk | Learn — the room's own switch, as in the extension. */}
+          <div role="radiogroup" aria-label={tt('dash.room.learn.aria', 'Talk or learn')}
+            style={{ display: 'flex', alignItems: 'center', alignSelf: 'center', height: 36, padding: 2, borderRadius: 8, flexShrink: 0, boxSizing: 'border-box', border: '1px solid color-mix(in srgb, var(--accent) 20%, transparent)', background: 'color-mix(in srgb, var(--accent) 5%, transparent)' }}>
+            {([
+              { on: true, label: tt('dash.chat.talk', 'Talk'), hint: tt('dash.room.learn.talk_hint', 'Talk — ask Ava anything. Your lessons and courses stay as they are') },
+              { on: false, label: tt('dash.room.learn', 'Learn'), hint: tt('dash.room.learn.hint', 'Learn — Ava teaches, ticks off your steps and builds courses with you') },
+            ] as const).map((opt) => {
+              const selected = talk === opt.on;
+              return (
+                <button key={opt.label} type="button" role="radio" aria-checked={selected} onClick={() => setTalk(opt.on)} title={opt.hint}
+                  style={{ height: '100%', padding: '0 10px', borderRadius: 6, border: 'none', fontSize: 11, fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s',
+                    background: selected ? 'linear-gradient(135deg, var(--accent), #7c3aed)' : 'transparent', color: selected ? '#fff' : '#6c7086' }}>
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             disabled={streaming || (!input.trim() && attachments.length === 0)}
-            onClick={() => send(input)}
+            onClick={() => send(input, talk)}
             style={{ flexShrink: 0, alignSelf: 'center', padding: '8px 16px', borderRadius: 8, border: 'none', background: streaming || (!input.trim() && attachments.length === 0) ? 'color-mix(in srgb, var(--accent) 25%, transparent)' : 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 600, cursor: streaming || (!input.trim() && attachments.length === 0) ? 'default' : 'pointer' }}
           >
             {streaming ? '…' : '↑'}

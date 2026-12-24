@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Paperclip as PhPaperclip } from '@phosphor-icons/react';
-import { t, useLocale } from '../lib/i18n';
+import { t, tt, useLocale } from '../lib/i18n';
+import { setRoomTalk, useRoomTalk } from '../lib/room-talk';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
 import { ProfileFieldCard } from './ProfileFieldCard';
 import { RoomModelPicker } from './RoomModelPicker';
@@ -75,6 +76,7 @@ export function HealthRoomChat({ active }: { active: boolean }) {
   // full reload (localStorage messages).
   const [messages, setMessages] = useState<RoomMessage[]>(() => healthRoomMessagesCache ?? readRoomMessages() ?? []);
   const [input, setInput] = useState('');
+  const [talk, setTalk] = useRoomTalk('health');
   const [streaming, setStreaming] = useState(false);
   const [attachments, setAttachments] = useState<RoomAttachment[]>([]);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
@@ -173,7 +175,7 @@ export function HealthRoomChat({ active }: { active: boolean }) {
 
   useEffect(() => { if (active) endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, active, pendingConfirm]);
 
-  const send = useCallback((raw: string) => {
+  const send = useCallback((raw: string, talkNow = false) => {
     const text = raw.trim();
     if ((!text && attachments.length === 0) || streaming) return;
     const atts = attachments.length ? attachments : undefined;
@@ -190,7 +192,7 @@ export function HealthRoomChat({ active }: { active: boolean }) {
     const history = messagesRef.current
       .filter((m) => (m.role === 'user' || m.role === 'ava') && m.text.trim())
       .map((m) => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text }));
-    getSidecar().sendMessage(text || '(see attachment)', atts, history.length ? history : undefined, 'health').catch(() => setStreaming(false));
+    getSidecar().sendMessage(text || '(see attachment)', atts, history.length ? history : undefined, 'health', undefined, undefined, undefined, talkNow).catch(() => setStreaming(false));
   }, [streaming, attachments]);
 
   const handleAttach = useCallback(() => {
@@ -211,7 +213,7 @@ export function HealthRoomChat({ active }: { active: boolean }) {
   const removeAttachment = useCallback((idx: number) => setAttachments((prev) => prev.filter((_, i) => i !== idx)), []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input); }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input, talk); }
   };
 
   // Ask Ava from the plan wizard (11 Nov 2026): show the short label, send the
@@ -221,6 +223,7 @@ export function HealthRoomChat({ active }: { active: boolean }) {
     const onAsk = (e: Event) => {
       const d = (e as CustomEvent<{ label: string; directive: string }>).detail;
       if (!d?.directive) return;
+      setRoomTalk('health', false); // they asked for a plan
       const history = messagesRef.current
         .filter((m) => (m.role === 'user' || m.role === 'ava') && m.text.trim())
         .map((m) => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text }));
@@ -244,6 +247,7 @@ export function HealthRoomChat({ active }: { active: boolean }) {
     if (active && pendingHealthSeed && !streaming) {
       const seed = pendingHealthSeed;
       pendingHealthSeed = null;
+      setRoomTalk('health', false);
       const history = messagesRef.current
         .filter((m) => (m.role === 'user' || m.role === 'ava') && m.text.trim())
         .map((m) => ({ role: m.role === 'ava' ? 'assistant' : 'user', text: m.text }));
@@ -452,7 +456,7 @@ export function HealthRoomChat({ active }: { active: boolean }) {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
             rows={1}
-            placeholder={t('health.room.starter.subheading')}
+            placeholder={talk ? tt('dash.room.plan.placeholder', "Ask me anything — I won't change your plans") : t('health.room.starter.subheading')}
             style={{ flex: 1, resize: 'none', minHeight: 38, maxHeight: 160, borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent) 25%, transparent)', background: 'rgba(26,16,40,0.5)', color: '#cdd6f4', padding: '9px 12px', fontSize: 13, outline: 'none', fontFamily: 'inherit' }}
           />
           <button
@@ -464,10 +468,27 @@ export function HealthRoomChat({ active }: { active: boolean }) {
           >
             <PhPaperclip size={17} weight="duotone" />
           </button>
+          {/* Talk | Plan — the room's own switch, as in the extension. */}
+          <div role="radiogroup" aria-label={tt('dash.room.plan.aria', 'Talk or plan')}
+            style={{ display: 'flex', alignItems: 'center', alignSelf: 'center', height: 36, padding: 2, borderRadius: 8, flexShrink: 0, boxSizing: 'border-box', border: '1px solid color-mix(in srgb, var(--accent) 20%, transparent)', background: 'color-mix(in srgb, var(--accent) 5%, transparent)' }}>
+            {([
+              { on: true, label: tt('dash.chat.talk', 'Talk'), hint: tt('dash.room.plan.talk_hint', 'Talk — ask Ava anything. Your plans stay as they are') },
+              { on: false, label: tt('dash.room.plan', 'Plan'), hint: tt('dash.room.plan.hint', 'Plan — Ava makes and changes your plans with you') },
+            ] as const).map((opt) => {
+              const selected = talk === opt.on;
+              return (
+                <button key={opt.label} type="button" role="radio" aria-checked={selected} onClick={() => setTalk(opt.on)} title={opt.hint}
+                  style={{ height: '100%', padding: '0 10px', borderRadius: 6, border: 'none', fontSize: 11, fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s',
+                    background: selected ? 'linear-gradient(135deg, var(--accent), #7c3aed)' : 'transparent', color: selected ? '#fff' : '#6c7086' }}>
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             disabled={streaming || (!input.trim() && attachments.length === 0)}
-            onClick={() => send(input)}
+            onClick={() => send(input, talk)}
             style={{ flexShrink: 0, alignSelf: 'center', padding: '8px 16px', borderRadius: 8, border: 'none', background: streaming || (!input.trim() && attachments.length === 0) ? 'color-mix(in srgb, var(--accent) 25%, transparent)' : 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 600, cursor: streaming || (!input.trim() && attachments.length === 0) ? 'default' : 'pointer' }}
           >
             {streaming ? '…' : '↑'}
