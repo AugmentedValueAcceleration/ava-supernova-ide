@@ -9140,6 +9140,10 @@ export function JournalPage() {
 let pendingLearningRoomOpen = false;
 export function requestLearningRoomTab(): void { pendingLearningRoomOpen = true; }
 
+// "Start learning" on a library course: the room opens Ava on it, with its
+// first lesson as the opener when the course is new to them.
+let courseStarting: { firstLesson: string | null } | null = null;
+
 type LearningRoomTab = 'courses' | 'my-learning' | 'ava';
 
 export function LearningRoomPage() {
@@ -9171,6 +9175,23 @@ export function LearningRoomPage() {
     }
     prevActiveRef.current = activeCourseId;
   }
+
+  // The course is read first, so Ava opens in ITS chat and not in the thread of
+  // whatever was being taught before.
+  useEffect(() => {
+    const onStarted = async () => {
+      const started = courseStarting;
+      if (!started) return;
+      courseStarting = null;
+      const list = await readLocalLearning();
+      if (started.firstLesson) seedLearningRoom(t('learning.path.lets_do', { lesson: started.firstLesson }));
+      setCurricula(list);
+      setTab('ava');
+    };
+    void onStarted();
+    window.addEventListener('ava-course-started', onStarted);
+    return () => window.removeEventListener('ava-course-started', onStarted);
+  }, []);
 
   // Open the Ava tab on the handoff request — module flag covers a fresh mount,
   // the event covers an already-mounted page. Re-read curricula when entering
@@ -9301,7 +9322,12 @@ export function LearningPage() {
   const [localCurricula, setLocalCurricula] = useState<any[]>([]);
   const loading = false;
   const error = null;
-  useEffect(() => { void readLocalLearning().then(setLocalCurricula); }, []);
+  useEffect(() => {
+    const read = () => { void readLocalLearning().then(setLocalCurricula); };
+    read();
+    window.addEventListener('ava-course-started', read);
+    return () => window.removeEventListener('ava-course-started', read);
+  }, []);
 
   const curricula: any[] = localCurricula;
 
@@ -10524,17 +10550,18 @@ export function LearningLibraryPage() {
           import('@ava/core/learning'),
           import('../lib/learning-store'),
         ]);
-        await addLocalCourse(libraryPathToCurriculum(d, undefined, intent));
-        // Starting jumps to the Learning room — My Courses re-reads the local
-        // store on mount. SAVING does not: someone parking a course for later
+        const { firstLesson } = await addLocalCourse(libraryPathToCurriculum(d, undefined, intent), intent);
+        // Starting goes to Ava, where the learning happens. SAVING does not: someone parking a course for later
         // is still browsing, and yanking them to another tab loses their place
         // for no reason. The button confirms instead.
         if (intent === 'save') {
           setSaved(true);
           window.setTimeout(() => setSaved(false), 2500);
         } else {
+          courseStarting = { firstLesson };
           window.dispatchEvent(new CustomEvent('ava-navigate-dashboard', { detail: 'learning' }));
         }
+        window.dispatchEvent(new CustomEvent('ava-course-started'));
       }
     } catch { /* */ }
     setForking(false);
@@ -10567,7 +10594,7 @@ export function LearningLibraryPage() {
             which left most of the panel empty at any real window size. */}
         <div style={{ width: '100%' }}>
           <button onClick={() => { setSelectedId(null); setDetail(null); }} style={{ background: 'none', border: 'none', color: '#6c7086', cursor: 'pointer', fontSize: 13, marginBottom: 16, padding: 0 }}>
-            &larr; Back to Library
+            &larr; {t('dash.learning_library.back')}
           </button>
 
           {/* Hero */}
@@ -10745,7 +10772,7 @@ export function LearningLibraryPage() {
                 color: 'var(--accent)', fontSize: 14, fontWeight: 600,
                 opacity: forking ? 0.7 : 1, transition: 'background 0.15s, opacity 0.15s',
               }}>
-              {forking ? 'Starting...' : 'Start Learning'}
+              {forking ? t('dash.learning_library.starting') : t('dash.learning_library.start_learning')}
             </button>
             {/* Saving is the same fork into a different state, so someone who
                 finds a course they want in a month does not have to remember
@@ -10773,7 +10800,7 @@ export function LearningLibraryPage() {
                 does something. */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-end' }}>
               <span style={{ fontSize: 10, color: '#6c7086', textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600 }}>
-                {myRating?.mine ? 'Your rating' : 'Rate this course'}
+                {myRating?.mine ? t('learning_library.your_rating') : t('learning_library.rate_course')}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                 {[1, 2, 3, 4, 5].map((star) => (

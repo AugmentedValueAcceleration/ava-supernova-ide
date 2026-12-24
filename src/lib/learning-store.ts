@@ -11,7 +11,7 @@
 // copies a course into this local store.
 
 import { readTextFile, writeTextFile, mkdir, BaseDirectory } from '@tauri-apps/plugin-fs';
-import { finishLesson, recordStep, recordWarmUp, type WarmUpItem } from '@ava/core/learning';
+import { finishLesson, recordStep, recordWarmUp, takeUpCourse, type WarmUpItem } from '@ava/core/learning';
 import { dataRoot } from './data-root';
 
 // Account-scoped path — ~/.ava/users/<id>/learning.json when signed in (the SAME
@@ -100,15 +100,12 @@ export async function deleteCourse(id: string): Promise<any[]> {
 /** Add a fully-built curriculum to the local store (used by the library fork —
  *  local-first, no account needed). New course goes to the top. Returns the
  *  updated curriculums so the UI can show it without a re-read. */
-export async function addLocalCourse(curriculum: any): Promise<any[]> {
-  try {
-    const curriculums = await readLocalLearning();
-    curriculums.unshift(curriculum);
-    await writeLocalCurriculums(curriculums);
-    return curriculums;
-  } catch {
-    return [];
-  }
+export async function addLocalCourse(curriculum: any, intent: 'start' | 'save'): Promise<{ began: boolean; firstLesson: string | null }> {
+  return inTurn(async () => {
+    const taken = takeUpCourse<any>(await readLocalLearning(), curriculum, intent);
+    await writeLocalCurriculums(taken.curriculums);
+    return { began: taken.began, firstLesson: taken.firstLesson };
+  });
 }
 
 function locateLesson(curriculums: any[], curriculumId: string, lessonId: string): any {
