@@ -138,12 +138,13 @@ export async function saveStepProgress(
   stepId: string,
   status: 'attempted' | 'mastered',
   lastAttempt: string | null,
+  goes?: number,
 ): Promise<any[]> {
   return inTurn(async () => {
     try {
       const curriculums = await readLocalLearning();
       const lesson = locateLesson(curriculums, curriculumId, lessonId);
-      if (!lesson || !recordStep(lesson, stepId, status, lastAttempt)) return [];
+      if (!lesson || !recordStep(lesson, stepId, status, lastAttempt, goes)) return [];
       await writeLocalCurriculums(curriculums);
       return curriculums;
     } catch { return []; } // best-effort: never block the lesson

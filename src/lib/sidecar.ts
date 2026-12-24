@@ -9,7 +9,7 @@
 import { Command, type Child } from '@tauri-apps/plugin-shell';
 import { resolveResource } from '@tauri-apps/api/path';
 import { invoke } from '@tauri-apps/api/core';
-import type { GradeResult } from '@ava/core/learning';
+import type { CoachRequest, GradeResult } from '@ava/core/learning';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -726,6 +726,24 @@ export class SidecarManager {
   /** The user's context length for a model whose server cannot report one (null clears it). */
   async setLocalModelContext(baseUrl: string, modelId: string, contextLength: number | null): Promise<void> {
     await this.send({ cmd: 'set_local_model_context', baseUrl, modelId, contextLength });
+  }
+
+  /** A hint before a second go, or the reason a pick was wrong. Null when there is nothing to show. */
+  async coachStep(stepId: string, request: CoachRequest): Promise<string | null> {
+    return new Promise((resolve) => {
+      const finish = (text: string | null) => {
+        window.clearTimeout(timer);
+        this.off('step_coached', listener);
+        resolve(text);
+      };
+      const listener = (ev: SidecarEvent) => {
+        const e = ev as unknown as { stepId?: string; want?: string; text?: string | null };
+        if (e.stepId === stepId && e.want === request.want) finish(e.text ?? null);
+      };
+      const timer = window.setTimeout(() => finish(null), 30000);
+      this.on('step_coached', listener);
+      void this.send({ cmd: 'coach_step', stepId, request }).catch(() => finish(null));
+    });
   }
 
   /**

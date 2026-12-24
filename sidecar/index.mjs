@@ -4281,6 +4281,14 @@ async function handleGradeOpenAnswer(data) {
   }
 }
 
+/** A hint or a reason for one wrong pick on the lesson cards, on the user's chosen model. */
+async function handleCoachStep(data) {
+  const provider = globalThis._activeProvider;
+  const model = globalThis._currentModel;
+  const text = provider && model && data?.request ? await core.coachStep(provider, model.id, data.request) : null;
+  emit({ event: 'step_coached', stepId: data?.stepId ?? null, want: data?.request?.want, text });
+}
+
 async function handleInterrupt() {
   // Soft interrupt — stop current generation, then have Ava check in
   if (currentAbort) {
@@ -5067,6 +5075,9 @@ rl.on('line', async (line) => {
       setLocalModelContext(normaliseBaseUrl(String(data.baseUrl || '')), String(data.modelId || ''), typeof data.contextLength === 'number' ? data.contextLength : null)
         .then(() => emitLocalServers())
         .catch((err) => emit({ event: 'info', message: `Local model context not saved: ${err?.message}` }));
+      break;
+    case 'coach_step':
+      handleCoachStep(data).catch(() => emit({ event: 'step_coached', stepId: data?.stepId ?? null, want: data?.request?.want, text: null }));
       break;
     // Grade one open lesson answer on the user's chosen model. Every path
     // inside emits, so the player is never left waiting on a reply that
