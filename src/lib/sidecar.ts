@@ -606,7 +606,7 @@ export class SidecarManager {
   async brandPieceUpload(kitId: string, piece: string, name: string, dataUrl: string): Promise<void> { await this.send({ cmd: 'brand_kit_piece_upload', kitId, piece, name, dataUrl }); }
   async brandPieceRemove(kitId: string, piece: string, file?: string): Promise<void> { await this.send({ cmd: 'brand_kit_piece_remove', kitId, piece, file }); }
   async setActiveBrandKit(id: string): Promise<void> { await this.send({ cmd: 'brand_kit_set_active', id }); }
-  async removeImageFinal(slug: string, file: string): Promise<void> { await this.send({ cmd: 'remove_image_final', slug, file }); }
+  async removeImageFinal(slug: string, file: string | string[]): Promise<void> { await this.send({ cmd: 'remove_image_final', slug, file }); }
   // Library folders — names that point at work (core's library-folders). Every call answers with a library_folders event.
   async foldersLoad(): Promise<void> { await this.send({ cmd: 'folders_load' }); }
   async folderCreate(name: string, parentId: string | null, add?: Array<{ ref: string; pick?: string[] }>): Promise<void> { await this.send({ cmd: 'folder_create', name, parentId, add }); }

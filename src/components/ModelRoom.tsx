@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { BRIEF_FIRST } from '@ava/core/creative';
+import { BRIEF_FIRST, groupFinals } from '@ava/core/creative';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
@@ -8,6 +8,7 @@ import { tt } from '../lib/i18n';
 import { useBlenderLive, setBlenderLive, blenderRoomName, blenderLiveLine } from '../lib/blender-live';
 import { LazyModelViewer } from './LazyModelViewer';
 import { Select } from './Select';
+import { MissingApp } from './MissingApp';
 import { FolderPicker, PlanChip, useLibraryFolders } from './LibraryFolders';
 
 // ─── The Blender (Headless) room — the IDE's mirror of the extension's ──────
@@ -99,7 +100,7 @@ export function modelPanelSummary(m: IdeModel | null, gimp = false, work: string
   const waiting = !opt ? '' : opt.picked === undefined
     ? ` · OPTIONS ON THE STAGE waiting for their pick: ${opt.question} (${opt.items.map((o) => `"${o.label}"`).join(', ')})`
     : ` · THEY CHOSE "${opt.items[opt.picked]?.label}", which is the model now; the other versions are still there: ${opt.items.filter((_, i) => i !== opt.picked).map((o) => `"${o.label}"`).join(', ')}`;
-  const finals = m.finals?.length ? ` · marked final: ${m.finals.map((f) => f.file).join(', ')}` : '';
+  const finals = m.finals?.length ? ` · marked final: ${groupFinals(m.finals).map(({ item, files }) => files.length > 1 ? `${item.file} (icon, ${files.length} files)` : item.file).join(', ')}` : '';
   const designs = (m.versions?.length ?? 0) > 1 ? ` · designs on their tiles: ${m.versions!.map((d, i) => `${String.fromCharCode(65 + i)} = ${d}`).join(', ')}${m.main ? ` · THEIR MAIN DESIGN: ${m.main}` : ''}` : '';
   return `${roster} ${head} · ${status}${art}${finals}${designs}${waiting} · ${b.fields.map((f) => `${f.label}: ${f.value}`).join(' · ')}`;
 }
@@ -405,6 +406,8 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
         </p>
       )}
       {note && <p style={{ fontSize: 12, color: '#f38ba8', margin: '0 0 8px' }}>{note}</p>}
+      <MissingApp tool={tool} busy={busy} />
+
       {active && confirming === active.slug && !busy && (
         <div style={{ marginBottom: 12, flexShrink: 0, borderRadius: 12, border: '1px solid rgba(239,68,68,0.3)', background: 'rgba(239,68,68,0.05)', padding: '12px 16px' }}>
           <p style={{ fontSize: 12, fontWeight: 500, color: '#cdd6f4', margin: 0 }}>
@@ -556,15 +559,16 @@ export function ModelRoom({ tool = 'blender', busy = false, startFresh = false, 
                     {tt('dash.studio.no_final', 'No final yet')}
                   </span>
                 )}
-                {active.finals?.map((f) => (
-                  <div key={f.file} title={f.file} style={{ position: 'relative', flexShrink: 0, paddingRight: 6, paddingTop: 6 }}>
+                {groupFinals(active.finals ?? []).map(({ item: f, files }) => (
+                  <div key={f.file} title={files.join('\n')} style={{ position: 'relative', flexShrink: 0, paddingRight: 6, paddingTop: 6 }}>
                     {/\.(pdf|psd)$/i.test(f.file) ? (
                       <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 40, width: 40, borderRadius: 4, border: `1px solid ${BORDER}`, fontSize: 10, fontWeight: 600, color: '#8b8398' }}>{f.file.split('.').pop()!.toUpperCase()}</span>
                     ) : (
                       <img src={fileUrl(f.path, v)} alt={f.file} style={{ ...CHECKER, height: 40, width: 40, objectFit: 'contain', borderRadius: 4, border: `1px solid ${BORDER}` }} />
                     )}
+                    {files.length > 1 && <span style={{ position: 'absolute', right: 6, bottom: 0, borderRadius: '4px 0 0 0', background: 'rgba(0,0,0,0.8)', color: '#e8e4f0', padding: '0 4px', fontSize: 10 }}>{files.length}</span>}
                     <button aria-label={tt('dash.studio.finals_remove', 'Remove from finals')} title={tt('dash.studio.finals_remove', 'Remove from finals')}
-                      onClick={() => { getSidecar().removeImageFinal(active.slug, f.file).catch(() => {}); }}
+                      onClick={() => { getSidecar().removeImageFinal(active.slug, files).catch(() => {}); }}
                       style={{ position: 'absolute', top: 0, right: 0, width: 16, height: 16, padding: 0, lineHeight: '14px', borderRadius: 999, border: 'none', background: 'rgba(0,0,0,0.8)', color: '#fff', fontSize: 10, cursor: 'pointer' }}>×</button>
                   </div>
                 ))}

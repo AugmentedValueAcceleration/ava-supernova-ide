@@ -3740,11 +3740,13 @@ async function handleMessage(data) {
 
     if (activeLane === 'design') globalThis.__avaDesignRoom = data.designRoom;
     // The kit for this project reaches her every turn (see the extension's note).
+    // GIMP or Blender missing: she knows before she plans anything.
+    const missingApp = activeLane === 'design' ? await core.missingAppLine(data.designRoom) : '';
     const designKitSummary = activeLane === 'design' ? await core.kitForProject(globalThis.__avaProjectRoot).then(core.brandKitSummary).catch(() => undefined) : undefined;
     const effectiveContent = activeLane === 'health'
       ? getHealthRoomPrefix(typeof data.content === 'string' && data.content ? data.content : 'Help me with a plan.', getHealthProfileSummary(), getHealthPlansSummary(), getTrainingLogSummary(), talk)
       : activeLane === 'design'
-      ? getDesignStudioPrefix(typeof data.content === 'string' && data.content ? data.content : 'Help me design an icon.', designKitSummary, ['video', 'voice', 'icon', 'image', 'logo', 'model', 'gimp', 'brandkit'].includes(data.designRoom) ? data.designRoom : 'icon', typeof data.designPanel === 'string' && data.designPanel.trim() ? data.designPanel.trim() : undefined, designProjectContext, talk)
+      ? getDesignStudioPrefix(typeof data.content === 'string' && data.content ? data.content : 'Help me design an icon.', designKitSummary, ['video', 'voice', 'icon', 'image', 'logo', 'model', 'gimp', 'brandkit'].includes(data.designRoom) ? data.designRoom : 'icon', missingApp + (typeof data.designPanel === 'string' ? data.designPanel.trim() : '') || undefined, designProjectContext, talk)
       : activeLane === 'learning'
       ? getTeachModePrefix(typeof data.content === 'string' && data.content ? data.content : 'Teach me something.', getLearningContext(), talk)
       : activeLane === 'brainstorm'
@@ -5482,7 +5484,7 @@ rl.on('line', async (line) => {
       core.setActiveBrandKit(String(data.id || '')).finally(emitBrandKits);
       break;
     case 'remove_image_final':
-      core.removeImageFinal(String(data.slug || ''), String(data.file || '')).finally(emitImageWork);
+      core.removeImageFinal(String(data.slug || ''), Array.isArray(data.file) ? data.file.map(String) : String(data.file || '')).finally(emitImageWork);
       break;
     // ── Library folders (Phase 1 of Library folders and packs). Names that
     // point at work — files never move. Same store as the extension (core).
