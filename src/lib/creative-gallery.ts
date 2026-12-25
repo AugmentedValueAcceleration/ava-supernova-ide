@@ -15,6 +15,7 @@
 import { writeFile, readFile, readTextFile, mkdir, stat, BaseDirectory, remove } from '@tauri-apps/plugin-fs';
 import { homeDir, join } from '@tauri-apps/api/path';
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { makerOfModel } from '@ava/core/creative';
 import { dataRoot } from './data-root';
 import { runOneshot } from './oneshot';
 import { getSidecar, type SidecarEvent } from './sidecar';
@@ -343,7 +344,7 @@ export function useCreativeGallery(kind: MediumKind) {
       createdAt: new Date().toISOString(),
       ext: args.ext,
       designType: args.designType,
-      ...(args.made ? { origin: args.made.origin, ...(args.made.aiModel ? { aiModel: args.made.aiModel, aiProvider: 'qwen' } : {}) } : {}),
+      ...(args.made ? { origin: args.made.origin, ...(args.made.aiModel ? { aiModel: args.made.aiModel, aiProvider: makerOfModel(args.made.aiModel) } : {}) } : {}),
     };
 
     const saved = await saveBinaryToDisk(item);

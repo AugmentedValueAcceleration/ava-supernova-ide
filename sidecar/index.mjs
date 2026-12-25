@@ -276,12 +276,14 @@ const {
   createEmbeddingServiceFromConfig,
   loadMachineRules,
   appendMachineRule,
-  // No accounts (1 Nov 2026): Design Studio runs on the user's own Qwen key,
-  // straight to DashScope; the matte runs on this machine.
-  qwenImage,
-  qwenTts,
-  wanSubmit,
-  wanWait,
+  // No accounts (1 Nov 2026): Design Studio runs on the user's own key, straight
+  // to Qwen or MiniMax, whichever they chose; the matte runs on this machine.
+  makeImage,
+  makeVoice,
+  startClip,
+  finishClip,
+  resolveMaker,
+  NO_MAKER_KEY,
   removeWhiteBackground,
   testProviderKey,
   mergeAccountFolders,
@@ -378,13 +380,14 @@ function handleCreativeUserAction(data) {
 // ── Design Studio — shape-as-dial generation (mirror of the extension's
 // DashboardPanel.handleAssetForgeGenerate) ──────────────────────────────────
 // The canvas hands us the armature + art-director prompt and we run the two-hop
-// pipeline on the user's OWN Qwen key: Qwen image (edit when there is a
+// pipeline on the user's OWN key: the image (an edit when there is a
 // reference image) → matte ON THIS MACHINE (white → transparent). The matte is
 // non-fatal — on failure we return the raw generated URL so the result is still
 // usable. Result comes back as an `asset_forge_result` event.
-function qwenKeyFromState() {
+/** Who makes this kind of piece, Qwen or MiniMax, on the user's own key. Null with neither key. */
+function makerFor(kind) {
   const state = globalThis._sharedState || {};
-  return state.qwenApiKey || undefined;
+  return resolveMaker(kind, { qwen: state.qwenApiKey, minimax: state.minimaxApiKey });
 }
 
 /** Bytes of an image: a data: URL or a remote one. */
@@ -399,19 +402,19 @@ async function imageBytes(url) {
 }
 
 async function handleAssetForgeGenerate(body) {
-  const apiKey = qwenKeyFromState();
-  if (!apiKey) {
-    emit({ event: 'asset_forge_result', success: false, error: 'Design Studio needs your Qwen key — add it in Settings.' });
+  const maker = makerFor('image');
+  if (!maker) {
+    emit({ event: 'asset_forge_result', success: false, error: NO_MAKER_KEY });
     return;
   }
   try {
     // 1) Generate — the reference image (the shape armature) guides the material.
-    const gen = await qwenImage(apiKey, {
+    const gen = await makeImage(maker, {
       prompt: body.prompt, referenceImage: body.referenceImage,
       size: body.size || '1024*1024', negativePrompt: body.negativePrompt,
     });
     // 2) Bring it home as a data: URL — the webview's fetch is CSP-restricted to
-    // same-origin, so it can't pull the raw Qwen URL's bytes itself. Icon lane
+    // same-origin, so it can't pull the raw URL's bytes itself. Icon lane
     // only: matte here. Free-form images (matte === false) keep their
     // background — a hero / banner / illustration must not get cut out.
     let dataUrl = gen.url;
@@ -507,12 +510,12 @@ async function handleGitInfo(requestedCwd) {
   });
 }
 
-// speech_rate, volume } and we call Qwen3-TTS on the user's own Qwen key, then proxy the audio to
-// a data: URL — the DashScope url is cross-origin with no CORS, which breaks the
+// speech_rate, volume } and the chosen maker reads it on the user's own key, then we proxy the audio to
+// a data: URL — Qwen's url is cross-origin with no CORS, which breaks the
 // webview's Web Audio decode (the waveform) and can block playback. Result comes
 // back as an `asset_forge_voice_result` event carrying the audio URL.
 async function handleAssetForgeVoice(body, designRequestId, title) {
-  const apiKey = qwenKeyFromState();
+  const maker = makerFor('voice');
   // Answer the waiting design tool from HERE, and register the read so it shows
   // in the sidebar rail. Voice is synchronous, so the window in which the canvas
   // could unmount is seconds rather than minutes \u2014 but it is the identical
@@ -528,18 +531,18 @@ async function handleAssetForgeVoice(body, designRequestId, title) {
     pendingDesignTools.delete(designRequestId);
     pending.resolve(r);
   };
-  if (!apiKey) {
-    emit({ event: 'asset_forge_voice_result', success: false, error: 'Design Studio needs your Qwen key — add it in Settings.' });
-    gm?.fail(jobId, 'Design Studio needs your Qwen key — add it in Settings.');
-    answer({ ok: false, error: 'Design Studio needs your Qwen key — add it in Settings.' });
+  if (!maker) {
+    emit({ event: 'asset_forge_voice_result', success: false, error: NO_MAKER_KEY });
+    gm?.fail(jobId, NO_MAKER_KEY);
+    answer({ ok: false, error: NO_MAKER_KEY });
     return;
   }
   try {
-    // speech_rate and volume, not `instructions`: this speech model
-    // ignores written direction entirely. Unset fields are not sent.
-    const data = await qwenTts(apiKey, {
+    // speech_rate and volume, not `instructions`: written direction is
+    // ignored entirely. Emotion reaches MiniMax only.
+    const data = await makeVoice(maker, {
       text: body.text, voice: body.voice, language: body.language_type,
-      speechRate: body.speech_rate, volume: body.volume,
+      speechRate: body.speech_rate, volume: body.volume, emotion: body.emotion,
     });
     if (!data.url) {
       emit({ event: 'asset_forge_voice_result', success: false, error: 'No audio returned' });
@@ -561,6 +564,10 @@ async function handleAssetForgeVoice(body, designRequestId, title) {
       } catch { /* fall back to the raw url */ }
     }
     emit({ event: 'asset_forge_voice_result', success: true, url: audioUrl, prompt: body.text, model: data.model });
+    // Until 25 Dec 2026 neither of these was said on success, so a finished read
+    // stayed at 88% in the sidebar.
+    gm?.complete(jobId, {});
+    answer({ ok: true, data: { voice: data.voice } });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Voice generation failed';
     emit({ event: 'asset_forge_voice_result', success: false, error: msg });
@@ -583,9 +590,9 @@ async function proxyMediaToDataUrl(url, fallbackMime) {
   } catch { return url; }
 }
 
-// ── Design Studio — video lane (mirror of handleAssetForgeGenerate for Wan 2.5) ──
+// ── Design Studio — video lane (mirror of handleAssetForgeGenerate) ──
 // The canvas hands us { prompt, duration, resolution } and we run the async
-// pipeline on the user's own Qwen key: submit to Wan (→ task id), then poll
+// pipeline on the user's own key: submit (→ task id), then poll
 // until the clip is ready. The host has no serverless timeout so polling here
 // is fine. Result comes back as an
 // `asset_forge_video_result` event carrying the finished clip URL.
@@ -596,7 +603,7 @@ async function handleAssetForgeVideo(body, designRequestId, title) {
   // minutes. When it went, the tool sat until its timeout and told the operator
   // the canvas had not responded - about a video playing in front of them.
   // The rail reads these. Registered before the submit so a job appears the
-  // moment the operator asks for it, not when Wan gets round to it.
+  // moment the operator asks for it, not when the maker gets round to it.
   const gm = generationJobs();
   const jobId = `ds-video-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   gm?.create({
@@ -614,23 +621,23 @@ async function handleAssetForgeVideo(body, designRequestId, title) {
     pendingDesignTools.delete(designRequestId);
     pending.resolve(r);
   };
-  const apiKey = qwenKeyFromState();
-  if (!apiKey) {
-    emit({ event: 'asset_forge_video_result', success: false, error: 'Design Studio needs your Qwen key — add it in Settings.' });
-    gm?.fail(jobId, 'Design Studio needs your Qwen key — add it in Settings.');
-    answer({ ok: false, error: 'Design Studio needs your Qwen key — add it in Settings.' });
+  const maker = makerFor('video');
+  if (!maker) {
+    emit({ event: 'asset_forge_video_result', success: false, error: NO_MAKER_KEY });
+    gm?.fail(jobId, NO_MAKER_KEY);
+    answer({ ok: false, error: NO_MAKER_KEY });
     return;
   }
   try {
-    // 1) Submit — DashScope accepts the job and hands back a task id.
-    const { taskId, model: videoModel } = await wanSubmit(apiKey, {
+    // 1) Submit — the maker accepts the job and hands back a task id.
+    const { taskId, model: videoModel, seconds } = await startClip(maker, {
       prompt: body.prompt, duration: body.duration, resolution: body.resolution, aspect: body.aspect,
     });
-    // Accepted and queued at Wan. The bar advances on STAGE, never on a guessed
+    // Accepted and queued. The bar advances on STAGE, never on a guessed
     // percentage — the status endpoint reports a state and no number.
     gm?.update(jobId, { status: 'generating', progress: 35 });
     // 2) Poll until terminal (5s, backing off to 15s; generous ceiling).
-    const final = await wanWait(apiKey, taskId, { ceilingMs: VIDEO_POLL_CEILING_MS })
+    const final = await finishClip(maker, taskId, { ceilingMs: VIDEO_POLL_CEILING_MS })
       .then((url) => ({ success: true, url }))
       .catch((e) => ({ success: false, error: e instanceof Error ? e.message : String(e) }));
     if (final.success) {
@@ -640,7 +647,7 @@ async function handleAssetForgeVideo(body, designRequestId, title) {
       gm?.update(jobId, { status: 'downloading', progress: 88 });
       emit({ event: 'asset_forge_video_result', success: true, url: await proxyMediaToDataUrl(final.url, 'video/mp4'), prompt: body.prompt, title, model: videoModel });
       gm?.complete(jobId, { url: final.url });
-      answer({ ok: true, data: { duration: Number(body.duration) || undefined } });
+      answer({ ok: true, data: { duration: seconds } });
     } else {
       const msg = final.error || 'Video generation failed';
       emit({ event: 'asset_forge_video_result', success: false, error: msg });
