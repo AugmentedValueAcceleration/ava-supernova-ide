@@ -283,6 +283,8 @@ const {
   startClip,
   finishClip,
   resolveMaker,
+  readMakerChoices,
+  saveMakerChoice,
   NO_MAKER_KEY,
   removeWhiteBackground,
   testProviderKey,
@@ -5144,6 +5146,12 @@ rl.on('line', async (line) => {
       // The status bar asking what repo and branch it is looking at.
       handleGitInfo(data.cwd).catch((err) =>
         emit({ event: 'git_info', repo: null, branch: null, isRepo: false, error: err && err.message ? err.message : 'git lookup failed' }));
+      break;
+    case 'studio_makers':
+      // Who makes pictures, clips and voiceovers (~/.ava, shared with the extension).
+      // What is on disk is what comes back, so a choice that could not be saved shows as not made.
+      (data.kind ? saveMakerChoice(data.kind, data.maker).catch(() => {}) : Promise.resolve())
+        .then(() => emit({ event: 'studio_makers', choices: readMakerChoices() }));
       break;
     case 'asset_forge_voice':
       // Design Studio: Qwen3-TTS on the user's Qwen key, then emit an

@@ -10,6 +10,7 @@ import { Command, type Child } from '@tauri-apps/plugin-shell';
 import { resolveResource } from '@tauri-apps/api/path';
 import { invoke } from '@tauri-apps/api/core';
 import type { CoachRequest, GradeResult } from '@ava/core/learning';
+import type { MediaKind, MediaMaker } from '@ava/core/creative';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -871,13 +872,18 @@ export class SidecarManager {
    * `asset_forge_voice_result` event back ({ success, url, error }).
    */
   async assetForgeVoice(
-    body: { text: string; voice?: string; language_type?: string; speech_rate?: number; volume?: number; designRequestId?: string; title?: string },
+    body: { text: string; voice?: string; language_type?: string; speech_rate?: number; volume?: number; emotion?: string; designRequestId?: string; title?: string },
   ): Promise<void> {
     // designRequestId + title travel WITH the job: the sidecar answers the
     // waiting design tool itself and echoes the title back, so neither the reply
     // nor the Library save depends on the canvas still holding a resolver ref.
     const { designRequestId, title, ...rest } = body;
     await this.send({ cmd: 'asset_forge_voice', body: rest, designRequestId, title });
+  }
+
+  /** Who makes pictures, clips and voiceovers: read the saved choice, or save one. A `studio_makers` event answers. */
+  async studioMakers(kind?: MediaKind, maker?: MediaMaker): Promise<void> {
+    await this.send({ cmd: 'studio_makers', kind, maker });
   }
 
   /**

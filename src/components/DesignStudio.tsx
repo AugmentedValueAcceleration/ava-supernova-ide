@@ -6,7 +6,11 @@ import { peekStudioHandoff, takeStudioHandoff, viewWithoutKey, STUDIO_HANDOFF_EV
 import { ModelRoom, modelPanelSummary, type IdeModel } from './ModelRoom';
 import { useLibraryFolders, folderContextLine } from './LibraryFolders';
 import { useModeAvailability } from '../lib/mode-availability';
-import { TTS_VOICE_CATALOGUE, TTS_VOICES, TTS_VOICE_SPEEDS, TTS_VOICE_VOLUMES, voiceSpeechRate, voiceVolume } from '@ava/core/creative';
+import {
+  TTS_VOICE_SPEEDS, TTS_VOICE_VOLUMES, voiceSpeechRate, voiceVolume, type MediaMaker,
+  PICTURE_SIZES, STARTING_VOICE, clipCost, clipLengths, clipResolutions, fitClipLength, mediaPanelLine, pictureCost, pictureSize, studioLanguages, studioVoice, voiceCost, voiceForLanguage,
+} from '@ava/core/creative';
+import { MadeWith, VoicePicker, useMakers } from './StudioMaker';
 import { logDiag } from '../lib/sidecar-log';
 import { RoomModelPicker } from './RoomModelPicker';
 import { Select } from './Select';
@@ -549,34 +553,15 @@ const GROUPS: { labelKey: string; label: string; accent: string; items: { id: Vi
   ] },
 ] as { labelKey: string; label: string; accent: string; items: { id: ViewId; soon?: boolean }[] }[]).filter((g) => g.items.length > 0);
 
-// Qwen3-TTS built-in voice roster — PLACEHOLDER names for the shell (no wiring).
-// Imported, not listed here. Seven of the nine names this used to hold did
-// not exist — Aria, Ovis, Ember, Sunny, Marcus, Willow, Koda all answer
-// "Voice 'X' is not supported" — and Aria was the DEFAULT, so almost any
-// selection failed. Verified name by name against the API on 2026-08-28.
-const VOICES: string[] = [...TTS_VOICES];
-// 48 voices need more than a bare name to choose between, and they are grouped
-// because an English brand read and a Cantonese character voice should not sit
-// beside each other in one flat list.
-const GROUP_LABEL: Record<string, string> = {
-  neutral: 'Reads English straight',
-  accent: 'Character accent',
-  dialect: 'Chinese regional',
-};
-const VOICE_OPTIONS = TTS_VOICE_CATALOGUE.map(v => ({
-  value: v.id,
-  label: `${v.id} — ${v.style}`,
-  group: GROUP_LABEL[v.group],
-}));
-
-/** The lanes that generate on the user's Qwen key (image, video, voice, and
- *  the icon lane's Qwen-Image). Without that key they are greyed out; Logo is
+/** The lanes that generate on the user's Qwen or MiniMax key (image, video,
+ *  voice, and the icon lane's picture). With neither they are greyed out; Logo is
  *  drawn on the user's computer and Brand Kit generates nothing. Mirrors the
- *  extension's QWEN_VIEWS (dashboard-ui/src/lib/design-types.ts). */
-const QWEN_VIEWS: readonly ViewId[] = ['video', 'voice', 'image', 'icon'];
+ *  extension's KEY_VIEWS (dashboard-ui/src/lib/design-types.ts). */
+const KEY_VIEWS: readonly ViewId[] = ['video', 'voice', 'image', 'icon'];
 
 export function DesignStudio() {
-  const hasQwenKey = useModeAvailability().state.byok.qwen;
+  const { qwen, minimax } = useModeAvailability().state.byok;
+  const makerKeys = useMemo(() => ({ qwen, minimax }), [qwen, minimax]);
   // Reactive active kit — re-read whenever the brand kit changes anywhere (the
   // Brand Kit view, Ava's brand_kit tool) so the studio follows it instead of
   // freezing on the kit that happened to be active at mount.
@@ -617,16 +602,18 @@ export function DesignStudio() {
       return sessionStorage.getItem('ava-open-work') ? 'gimp' : 'video';
     } catch { return 'video'; }
   });
-  // Without a Qwen key the image, video, voice and icon lanes can't make
-  // anything, so the Studio opens on Logo instead.
-  const needsQwen = (id: ViewId) => !hasQwenKey && QWEN_VIEWS.includes(id);
+  // Without a Qwen or MiniMax key the image, video, voice and icon lanes can't
+  // make anything, so the Studio opens on Logo instead.
+  const hasMakerKey = qwen || minimax;
+  const needsKey = (id: ViewId) => !hasMakerKey && KEY_VIEWS.includes(id);
+  const { makerOf, choose: chooseMaker } = useMakers(makerKeys);
   // Came here by a hand-off: art that needed the key goes to GIMP, not Logo.
   const handedRef = useRef(peekStudioHandoff() !== null);
   useEffect(() => {
-    if (!needsQwen(view)) return;
+    if (!needsKey(view)) return;
     const other = handedRef.current ? (viewWithoutKey(view) as ViewId) : 'logo';
-    setView(needsQwen(other) ? 'logo' : other);
-  }, [hasQwenKey, view]);  // eslint-disable-line react-hooks/exhaustive-deps
+    setView(needsKey(other) ? 'logo' : other);
+  }, [hasMakerKey, view]);  // eslint-disable-line react-hooks/exhaustive-deps
   // Which room the Design Architect chat should reflect. The Open-Canvas Video
   // and Voiceover views map to their own rooms; everything else is the icon
   // studio (greeting / chips / heading / persona all follow this).
@@ -646,7 +633,7 @@ export function DesignStudio() {
   const [imageSrc, setImageSrc] = useState<string | null>(null);
   const [imageGenerating, setImageGenerating] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
-  const [imageSize, setImageSize] = useState('1280*1280');
+  const [imageSize, setImageSize] = useState<string>(PICTURE_SIZES[0]);
   const imageResolverRef = useRef<((r: { ok: boolean; dataUrl?: string; error?: string; model?: string }) => void) | null>(null);
   const pendingImageRef = useRef(false);
   const lastImageTitleRef = useRef('Image');
@@ -661,7 +648,11 @@ export function DesignStudio() {
   const [videoGenerating, setVideoGenerating] = useState(false);
 
   // ── Voice lane (Qwen3-TTS via sidecar) ──
-  const [voiceName, setVoiceName] = useState(VOICES[0]);
+  // One picked voice for each maker, so switching back finds the old one still picked.
+  const [voicePicks, setVoicePicks] = useState<Record<MediaMaker, string>>(STARTING_VOICE);
+  const voiceMaker = makerOf('voice');
+  const voiceName = voicePicks[voiceMaker];
+  const setVoiceName = (id: string) => setVoicePicks((p) => ({ ...p, [voiceMaker]: id }));
   const [voiceScript, setVoiceScript] = useState('');
   // The API takes language_type and Ava can translate a read into any of
   // Qwen's ten languages. The extension had this control; the IDE did not.
@@ -674,6 +665,15 @@ export function DesignStudio() {
   const [voiceLoudness, setVoiceLoudness] = useState('normal');
   const [voiceSrc, setVoiceSrc] = useState<string | null>(null);
   const [voiceGenerating, setVoiceGenerating] = useState(false);
+
+  // The maker can change here or in the other app: the panel only ever shows what the one picked can do.
+  const videoMaker = makerOf('video');
+  useEffect(() => { setVideoDuration((s) => String(fitClipLength(videoMaker, Number(s)))); }, [videoMaker]);
+  useEffect(() => {
+    const language = studioLanguages(voiceMaker).includes(voiceLanguage) ? voiceLanguage : 'English';
+    setVoiceLanguage(language);
+    setVoicePicks((p) => ({ ...p, [voiceMaker]: voiceForLanguage(voiceMaker, p[voiceMaker], language) }));
+  }, [voiceMaker]);  // eslint-disable-line react-hooks/exhaustive-deps
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const voiceResolverRef = useRef<((r: { ok: boolean; url?: string; error?: string }) => void) | null>(null);
 
@@ -861,6 +861,9 @@ export function DesignStudio() {
       const names = (storeKits() ?? []).map(k => `"${k.name}"${k.status === 'proposed' ? ' (proposed, waiting for them)' : ''}`).join(', ');
       return `Their kits: ${names || 'none yet'}.${openKit ? ` Open on the page: "${openKit.name}" [${openKit.id}].` : ''}`;
     }
+    if (view === 'image') return mediaPanelLine('image', makerOf('image'), { size: imageSize });
+    if (view === 'video') return mediaPanelLine('video', videoMaker, { seconds: videoDuration, aspect: videoAspect, resolution: videoResolution });
+    if (view === 'voice') return mediaPanelLine('voice', voiceMaker, { voice: voiceName, language: voiceLanguage });
     if (view !== 'logo') return undefined;
     const bits = [
       `form: ${logoForm}`,
@@ -876,7 +879,7 @@ export function DesignStudio() {
       `wordmark colour: ${logoWordColour}`,
     ].filter(Boolean);
     return bits.join(' · ');
-  }, [view, activeModel, libraryFolders, libraryPlans, roomWork, openKit, kitTick, logoForm, logoTagline, logoMarkType, logoMark, logoContainer, logoSpec, logoStyle, logoColour, logoSecondary, logoWordColour, logoFontId, kit.styleTags]);
+  }, [view, activeModel, libraryFolders, libraryPlans, roomWork, openKit, kitTick, logoForm, logoTagline, logoMarkType, logoMark, logoContainer, logoSpec, logoStyle, logoColour, logoSecondary, logoWordColour, logoFontId, kit.styleTags, makerOf('image'), videoMaker, voiceMaker, voiceName, voiceLanguage, imageSize, videoDuration, videoAspect, videoResolution]);
   // Register the bundled wordmark fonts (from bytes) when the Logo room opens, so
   // the font picker previews each name in its own typeface.
   useEffect(() => { if (view === 'logo') void registerWordmarkFonts(); }, [view]);
@@ -1019,6 +1022,8 @@ export function DesignStudio() {
     designRequestId?: string,
     // The name Ava gave it, for the Library. Absent = derived from the script.
     name?: string,
+    // MiniMax only.
+    emotion?: string,
   ): Promise<{ ok: boolean; url?: string; error?: string }> => {
     return new Promise((resolve) => {
       const title = name || (script.trim().split(/\s+/).slice(0, 6).join(' ') || 'Voiceover').slice(0, 60);
@@ -1029,7 +1034,7 @@ export function DesignStudio() {
       voiceResolverRef.current = resolve;
       setVoiceSrc(null); setVoiceError(null);
       setVoiceGenerating(true);
-      getSidecar().assetForgeVoice({ text: script, voice, language_type: language, speech_rate: speechRate, volume, designRequestId, title }).catch((e) => {
+      getSidecar().assetForgeVoice({ text: script, voice, language_type: language, speech_rate: speechRate, volume, emotion, designRequestId, title }).catch((e) => {
         voiceResolverRef.current = null;
         setVoiceGenerating(false);
         const err = e instanceof Error ? e.message : 'Voice generation failed';
@@ -1241,10 +1246,11 @@ export function DesignStudio() {
         const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
         if (!prompt) { reply(false, undefined, 'A prompt is required to generate a video.'); return; }
         setView('video');
-        // 2-30s, clamped to the model's own range rather than a tier list.
-        const askedSecs = Number(args.duration);
-        const dur = String(Number.isFinite(askedSecs) ? Math.max(2, Math.min(30, Math.round(askedSecs))) : 5);
-        setVideoDuration(dur);
+        // Her length goes through as asked: one that is too long for the maker
+        // comes back refused, with the reason, instead of being cut and charged.
+        const asked = Number(args.duration);
+        const dur = String(Number.isFinite(asked) && asked > 0 ? Math.round(asked) : Number(videoDuration));
+        setVideoDuration(String(fitClipLength(videoMaker, Number(dur))));
         // Aspect is synced to the inspector; the Wan route carries orientation via
         // the prompt (no aspect parameter), so only the resolution tier is sent.
         const asp = typeof args.aspect === 'string' && ['16:9', '9:16', '1:1'].includes(args.aspect) ? args.aspect : videoAspect;
@@ -1267,7 +1273,7 @@ export function DesignStudio() {
         const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
         if (!prompt) { reply(false, undefined, 'A prompt is required to generate an image.'); return; }
         setView('image');
-        const size = typeof args.size === 'string' && /^\d+\*\d+$/.test(args.size) ? args.size : imageSize;
+        const size = pictureSize(args.size, imageSize);
         setImageSize(size);
         const out = await runImageGeneration(prompt, size, name);
         if (out.ok) reply(true, { size });
@@ -1280,7 +1286,8 @@ export function DesignStudio() {
         const script = typeof args.script === 'string' ? args.script.trim() : (typeof args.text === 'string' ? args.text.trim() : '');
         if (!script) { reply(false, undefined, 'A script is required to generate a voiceover.'); return; }
         setView('voice');
-        const voice = typeof args.voice === 'string' && args.voice.trim() ? args.voice.trim() : voiceName;
+        const picked = typeof args.voice === 'string' ? studioVoice(voiceMaker, args.voice) : null;
+        const voice = picked?.id ?? voiceName;
         setVoiceName(voice); setVoiceScript(script);
         const language = typeof args.language === 'string' && args.language.trim()
           ? args.language.trim() : voiceLanguage;
@@ -1290,7 +1297,8 @@ export function DesignStudio() {
         // things never steer one control at once.
         const rate = typeof args.speech_rate === 'number' ? args.speech_rate : voiceSpeechRate(voiceSpeed);
         const vol = typeof args.volume === 'number' ? args.volume : voiceVolume(voiceLoudness);
-        const out = await runVoiceGeneration(script, voice, language, rate, vol, m.requestId, name);
+        const emotion = typeof args.emotion === 'string' && args.emotion.trim() ? args.emotion.trim() : undefined;
+        const out = await runVoiceGeneration(script, voice, language, rate, vol, m.requestId, name, emotion);
         if (out.ok) reply(true, { voice });
         else reply(false, undefined, out.error || 'Voice generation failed.');
         return;
@@ -1510,18 +1518,18 @@ export function DesignStudio() {
               <span style={{ width: 3, height: 12, borderRadius: 2, background: g.accent }} />{tt(g.labelKey, g.label)}
             </div>
             {g.items.map(it => {
-              // "Soon" items aren't built yet, and Qwen lanes can't run without
-              // the key — render them inactive (non-clickable, dimmed) so the
+              // "Soon" items aren't built yet, and these lanes can't run without
+              // a key — render them inactive (non-clickable, dimmed) so the
               // sidebar never implies something works when it doesn't.
-              const keyless = needsQwen(it.id);
+              const keyless = needsKey(it.id);
               const disabled = !!it.soon || keyless;
               return (
                 <button key={it.id} onClick={disabled ? undefined : () => setView(it.id)} disabled={disabled}
-                  title={keyless ? t('dash.studio.needs_qwen_tip') : undefined}
+                  title={keyless ? t('dash.studio.needs_key_tip') : undefined}
                   style={{ ...navBtn(view === it.id), ...(disabled ? { opacity: 0.45, cursor: 'default' } : {}) }}>
                   {it.id === 'model' ? tt('dash.studio.asset.model_both', 'Blender (Headless/MCP)') : it.id === 'gimp' ? tt('dash.studio.asset.gimp', 'GIMP (Headless)') : t(`dash.studio.asset.${it.id}`)}
                   {it.soon && <span style={{ marginLeft: 'auto', fontSize: 9, letterSpacing: 0.6, color: '#8b8398', border: `1px solid ${CARD_BORDER}`, padding: '0 6px', borderRadius: 999 }}>{t('dash.studio.soon')}</span>}
-                  {!it.soon && keyless && <span style={{ marginLeft: 'auto', fontSize: 9, letterSpacing: 0.6, color: '#8b8398', border: `1px solid ${CARD_BORDER}`, padding: '0 6px', borderRadius: 999, whiteSpace: 'nowrap' }}>{t('dash.studio.needs_qwen')}</span>}
+                  {!it.soon && keyless && <span style={{ marginLeft: 'auto', fontSize: 9, letterSpacing: 0.6, color: '#8b8398', border: `1px solid ${CARD_BORDER}`, padding: '0 6px', borderRadius: 999, whiteSpace: 'nowrap' }}>{t('dash.studio.needs_key')}</span>}
                 </button>
               );
             })}
@@ -1624,7 +1632,7 @@ export function DesignStudio() {
                 <style>{'@keyframes avaSpin { to { transform: rotate(360deg) } }'}</style>
               </div>
             ) : (
-              <WaveformPlayer voiceName={voiceName} durationSec={8} />
+              <WaveformPlayer voiceName={studioVoice(voiceMaker, voiceName)?.name ?? voiceName} durationSec={8} />
             )}
             {voiceError && <p style={{ fontSize: 12, color: '#f38ba8', marginTop: 10 }}>{voiceError}</p>}
           </div>
@@ -1886,10 +1894,12 @@ export function DesignStudio() {
         <aside style={{ width: 320, flexShrink: 0, borderLeft: `1px solid ${BORDER}`, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 18 }}>
             <Section title={t('dash.studio.output')}>
+              <MadeWith maker={makerOf('image')} keys={makerKeys} cost={t('dash.studio.cost.picture', { price: pictureCost(makerOf('image')) })}
+                onChoose={(m) => chooseMaker('image', m)} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: '#a6adc8', padding: '5px 0' }}>
                 <span>{t('dash.studio.image.size')}</span>
                 <Select size="sm" style={{ width: 140 }} value={imageSize} onChange={setImageSize}
-                  options={[{ value: '1280*1280', label: t('dash.studio.image.square') }, { value: '1664*928', label: '16:9' }, { value: '928*1664', label: '9:16' }]} />
+                  options={PICTURE_SIZES.map((value, i) => ({ value, label: [t('dash.studio.image.square'), '16:9', '9:16'][i] }))} />
               </div>
               <p style={{ fontSize: 10.5, color: '#8b8398', marginTop: 6 }}>{t('dash.studio.image.hint')}</p>
             </Section>
@@ -1903,13 +1913,13 @@ export function DesignStudio() {
         <aside style={{ width: 320, flexShrink: 0, borderLeft: `1px solid ${BORDER}`, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 18 }}>
             <Section title={t('dash.studio.output')}>
+              <MadeWith maker={videoMaker} keys={makerKeys}
+                cost={t('dash.studio.cost.clip', { price: clipCost(videoMaker, Number(videoDuration), videoResolution), seconds: videoDuration })}
+                onChoose={(m) => chooseMaker('video', m)} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: '#a6adc8', padding: '5px 0' }}>
                 <span>{t('dash.studio.video.duration')}</span>
                 <Select size="sm" style={{ width: 118 }} value={videoDuration} onChange={setVideoDuration}
-                  options={[5, 10, 15, 30].map(secs => ({
-                    value: String(secs),
-                    label: `${secs}s`,
-                  }))} />
+                  options={clipLengths(videoMaker, Number(videoDuration)).map(secs => ({ value: String(secs), label: `${secs}s` }))} />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: '#a6adc8', padding: '5px 0' }}>
                 <span>{t('dash.studio.video.aspect')}</span>
@@ -1919,11 +1929,11 @@ export function DesignStudio() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: '#a6adc8', padding: '5px 0' }}>
                 <span>{t('dash.studio.video.resolution')}</span>
                 <Select size="sm" style={{ width: 118 }} value={videoResolution} onChange={setVideoResolution}
-                  options={[{ value: '720p', label: '720p' }, { value: '1080p', label: '1080p' }]} />
+                  options={clipResolutions(videoMaker)} />
               </div>
             </Section>
 
-            <p style={{ fontSize: 10.5, color: '#8b8398', margin: 0 }}>Ava generates this — describe it and she'll create it.</p>
+            <p style={{ fontSize: 10.5, color: '#8b8398', margin: 0 }}>{t('dash.studio.video.hint')}</p>
           </div>
         </aside>
       )}
@@ -1933,23 +1943,15 @@ export function DesignStudio() {
         <aside style={{ width: 320, flexShrink: 0, borderLeft: `1px solid ${BORDER}`, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 18 }}>
             <Section title={t('dash.studio.voice.voice')}>
-              {/* A select, not the 3-wide button grid this used to be. Eleven
-                  names fitted in four rows; the full roster is forty-eight and
-                  would have been sixteen rows of truncated buttons. */}
-              <Select size="sm" style={{ width: '100%' }} value={voiceName} onChange={setVoiceName}
-                options={VOICE_OPTIONS} />
-              <p style={{ fontSize: 10.5, color: '#8b8398', marginTop: 8 }}>Every Qwen3-TTS voice, each verified against the API. Tone comes from the voice you pick.</p>
-            </Section>
-
-            <Section title={t('dash.studio.voice.language')}>
+              <MadeWith maker={voiceMaker} keys={makerKeys} cost={t('dash.studio.cost.voice', { price: voiceCost(voiceMaker) })}
+                onChoose={(m) => chooseMaker('voice', m)} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: '#a6adc8', padding: '5px 0' }}>
-                <span>{t('dash.studio.voice.spoken_in')}</span>
-                {/* Qwen's ten. Ava translates the script herself and sets this,
-                    so the read is the SAME voice speaking another language. */}
-                <Select size="sm" style={{ width: 130 }} value={voiceLanguage} onChange={setVoiceLanguage}
-                  options={['English', 'French', 'Spanish', 'German', 'Japanese', 'Korean', 'Italian', 'Portuguese', 'Chinese', 'Russian']
-                    .map(l => ({ value: l, label: l }))} />
+                <span>{t('dash.studio.voice.language')}</span>
+                <Select size="sm" style={{ width: 150 }} value={voiceLanguage} onChange={(v) => { setVoiceLanguage(v); setVoiceName(voiceForLanguage(voiceMaker, voiceName, v)); }}
+                  options={studioLanguages(voiceMaker, voiceLanguage).map(l => ({ value: l, label: l }))} />
               </div>
+              <div style={{ marginTop: 8 }}><VoicePicker maker={voiceMaker} language={voiceLanguage} value={voiceName} onChange={setVoiceName} /></div>
+              <p style={{ fontSize: 10.5, color: '#8b8398', marginTop: 8 }}>{t('dash.studio.voice.about')}</p>
             </Section>
 
             {/* What she actually said, beside the waveform of her saying it.
@@ -1989,7 +1991,7 @@ export function DesignStudio() {
               </div>
             </Section>
 
-            <p style={{ fontSize: 10.5, color: '#8b8398', margin: 0 }}>Ava generates this — describe it and she'll create it.</p>
+            <p style={{ fontSize: 10.5, color: '#8b8398', margin: 0 }}>{t('dash.studio.voice.foot')}</p>
           </div>
         </aside>
       )}
