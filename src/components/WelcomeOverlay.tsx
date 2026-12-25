@@ -49,11 +49,11 @@ const QWEN_KEY_URL = 'https://modelstudio.console.alibabacloud.com/ap-southeast-
 const OTHER_PROVIDERS: { field: ProviderField; id: string; name: string; url: string; note: string }[] = [
   { field: 'DeepSeek', id: 'deepseek', name: 'DeepSeek', url: 'https://platform.deepseek.com/api_keys', note: 'Coding and reasoning — Supernova runs on it.' },
   { field: 'Mistral', id: 'mistral', name: 'Mistral', url: 'https://console.mistral.ai/api-keys', note: 'European models — Aurora runs on them.' },
-  { field: 'Moonshot', id: 'kimi', name: 'Kimi (Moonshot)', url: 'https://platform.kimi.ai/console/api-keys', note: 'Long context — Longxiang runs on it.' },
+  { field: 'Moonshot', id: 'kimi', name: 'Kimi (Moonshot)', url: 'https://platform.kimi.ai/console/api-keys', note: 'Long context, up to 1M tokens.' },
   { field: 'Zhipu', id: 'glm', name: 'GLM (Z.ai)', url: 'https://z.ai/manage-apikey/apikey-list', note: 'Open-weights coding models.' },
   { field: 'Tencent', id: 'tencent', name: 'Tencent TokenHub (Hunyuan)', url: 'https://console.tencentcloud.com/tokenhub/apikey', note: 'Pick the Singapore region before creating the key.' },
   { field: 'NVIDIA', id: 'nvidia', name: 'NVIDIA', url: 'https://build.nvidia.com/settings/api-keys', note: 'Keys start with nvapi-.' },
-  { field: 'MiniMax', id: 'minimax', name: 'MiniMax', url: 'https://platform.minimax.io/console/keys', note: 'MiniMax M4 — reads images too, 1M context.' },
+  { field: 'MiniMax', id: 'minimax', name: 'MiniMax', url: 'https://platform.minimax.io/console/keys', note: 'Chat, images, voice and video, on MiniMax’s own models.' },
   { field: 'Xiaomi', id: 'xiaomi', name: 'Xiaomi MiMo', url: 'https://platform.xiaomimimo.com/#/console/api-keys', note: 'Use a pay-as-you-go key (sk-), not a Token Plan key.' },
 ];
 const BRAVE_URL = 'https://api-dashboard.search.brave.com/app/keys';

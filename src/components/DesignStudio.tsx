@@ -37,7 +37,7 @@ import { t, tt } from '../lib/i18n';
  *
  * Ava (the "Design Architect" persona, design lane) drives this canvas: she finds
  * a Lucide shape, authors an art-direction, and generates an on-brand icon via
- * "shape-as-dial" (Lucide armature → qwen-image-edit-max → server matte →
+ * "shape-as-dial" (Lucide armature → qwen-image-3.0-pro → server matte →
  * transparent PNG on the canvas). The design_* tools reach the canvas through the
  * sidecar's designControl → a `design_tool` event we handle here; the generation
  * itself runs host-side (sidecar) via assetForgeGenerate → `asset_forge_result`.

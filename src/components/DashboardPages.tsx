@@ -14563,7 +14563,7 @@ export function SettingsPage() {
     { id: 'kimi', name: 'Kimi (Moonshot)', placeholder: 'sk-...', signupUrl: 'https://platform.kimi.ai/console/api-keys', description: 'Kimi K2.7 Code \u2014 agentic coding leader' },
     { id: 'glm', name: 'GLM (Zhipu AI)', placeholder: '...', signupUrl: 'https://z.ai/manage-apikey/apikey-list', description: 'GLM-5.4 \u2014 1M context, reads images, strong coding' },
     { id: 'mistral', name: 'Mistral AI', placeholder: '...', signupUrl: 'https://console.mistral.ai/api-keys', description: 'Mistral Large 3, Medium 3.5, Small 4 — European, vision' },
-    { id: 'minimax', name: 'MiniMax', placeholder: '...', signupUrl: 'https://platform.minimax.io/console/keys', description: 'MiniMax M3 — reads images, 1M context; M3.1 Flash' },
+    { id: 'minimax', name: 'MiniMax', placeholder: '...', signupUrl: 'https://platform.minimax.io/console/keys', description: 'MiniMax M4 and M3.1 Flash for chat, plus images, voice and video in the Creative Studio' },
     { id: 'xiaomi', name: 'Xiaomi (MiMo)', placeholder: 'sk-...', signupUrl: 'https://platform.xiaomimimo.com/#/console/api-keys', description: 'Use a pay-as-you-go key (sk-), not a Token Plan key' },
     { id: 'tencent', name: 'Tencent Hunyuan', placeholder: '...', signupUrl: 'https://console.tencentcloud.com/tokenhub/apikey', description: 'Hunyuan Hy3 — open-weight MoE, agentic, 262K context, very cheap' },
     { id: 'nvidia', name: 'NVIDIA', placeholder: 'nvapi-...', signupUrl: 'https://build.nvidia.com/settings/api-keys', description: 'Nemotron 3 Ultra — open-weight, 1M context, frontier reasoning' },
