@@ -85,6 +85,8 @@ export interface SidecarEvent {
   args?: Record<string, unknown>;
   result?: string;
   success?: boolean;
+  /** Which plain message a failed Creative Studio step shows. */
+  failure?: string;
   metadata?: Record<string, unknown>;
   data?: string;
   // confirmation

@@ -3955,6 +3955,8 @@ async function handleMessage(data) {
               toolCallId: agentEvent.toolCall.id,
               result: truncateResult(agentEvent.result),
               success: agentEvent.success,
+              // Read before the result is cut short: the plain message the studio shows.
+              ...(agentEvent.success ? {} : { failure: core.studioFailure?.(agentEvent.result) }),
               // Forward metadata so the front-end can act on it — e.g. open the
               // authored .md in the editor for a live document preview.
               metadata: agentEvent.metadata,

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { BRIEF_FIRST } from '@ava/core/creative';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
@@ -86,11 +87,11 @@ export function roomRoster(names: string[]): string {
 /** The card as it stands, for Ava's context every turn — including his edits. */
 export function modelPanelSummary(m: IdeModel | null, gimp = false, work: string[] = []): string {
   const roster = roomRoster(work);
-  if (!m) return `${roster} Nothing is on the stage: they are starting something new here. Ask what they want to make; a new piece needs a NEW name, because the same name continues the old work.`;
+  if (!m) return `${roster} Nothing is on the stage: they are starting something new here. Ask what they want to make; a new piece needs a NEW name, because the same name continues the old work. ${BRIEF_FIRST}`;
   const head = `${gimp ? 'Work' : 'Model'} on the stage: "${m.name}"${m.brief?.standInFor ? ` (a STAND-IN: Unreal's ${m.brief.mannequin === 'manny' ? 'Manny' : 'Quinn'} for the character "${m.brief.standInFor}"; its clips are that character's)` : m.brief?.kind ? ` (a ${m.brief.kind})` : ''} (${m.built ? 'made' : 'not made yet'})`;
   const b = m.brief;
-  if (!b) return `${roster} ${head} · no brief yet${m.found?.length ? ` · pictures you found, on the card: ${m.found.map((p) => p.file).join(', ')}` : ''}`;
-  const status = b.status === 'agreed' ? 'brief AGREED by them' : `brief waiting for their agreement${b.editedByPerson ? ' — THEY EDITED IT, work from their version' : ''}`;
+  if (!b) return `${roster} ${head} · no brief yet. ${BRIEF_FIRST}${m.found?.length ? ` · pictures you found, on the card: ${m.found.map((p) => p.file).join(', ')}` : ''}`;
+  const status = b.status === 'agreed' ? 'brief AGREED by them' : `brief waiting for their agreement${b.editedByPerson ? ' — THEY EDITED IT, work from their version' : ''}. ${BRIEF_FIRST}`;
   const art = (m.references?.length ? ` · their art in references/: ${m.references.join(', ')}` : '')
     + (m.found?.length ? ` · pictures you found, on the card: ${m.found.map((p) => p.file).join(', ')}` : '')
     + (m.clips?.length ? ` · ANIMATIONS, each with its own clip brief: ${m.clips.map((c) => `"${c.clip}" (${c.status === 'agreed' ? `AGREED${c.made ? ', made' : ''}` : 'waiting for their agreement'}${c.editedByPerson ? ', THEY EDITED IT, work from their version' : ''}: ${c.fields.map((f) => `${f.label}: ${f.value}`).join('; ')})`).join(' · ')}` : '');

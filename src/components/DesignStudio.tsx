@@ -30,6 +30,7 @@ import { renderMark, renderElements, type MarkSpec, type MarkStyle } from '../li
 import type { LogoBrief, LogoSystem, LogoVariant } from '../lib/asset-forge/logo/types';
 import { useCreativeGallery } from '../lib/creative-gallery';
 import { t, tt } from '../lib/i18n';
+import { STUDIO_FAILURE_TEXT, studioFailure, type StudioFailure } from '@ava/core/creative';
 
 /**
  * Design Studio (IDE) — guided icon design, mirrored faithfully from the VS Code
@@ -2005,7 +2006,7 @@ export function DesignStudio() {
 // other rooms ignore lane === 'design'.
 
 interface DockAttachment { name: string; dataUri: string; mimeType: string }
-interface ToolChip { name: string; status: 'running' | 'done' | 'error' }
+interface ToolChip { name: string; status: 'running' | 'done' | 'error'; failure?: StudioFailure }
 interface DockMessage { id: string; role: 'user' | 'ava' | 'error'; text: string; toolCalls?: ToolChip[] }
 interface DockConfirm { id: string; question: string }
 
@@ -2116,7 +2117,7 @@ function DesignArchitectDock({ showMessages, onComposerFocus, designRoom = 'icon
             if (last?.role === 'ava' && last.toolCalls) {
               const tools = [...last.toolCalls];
               const idx = tools.findIndex((tc) => tc.name === event.toolName && tc.status === 'running');
-              if (idx >= 0) { tools[idx] = { ...tools[idx], status: event.success ? 'done' : 'error' }; copy[copy.length - 1] = { ...last, toolCalls: tools }; }
+              if (idx >= 0) { tools[idx] = { ...tools[idx], status: event.success ? 'done' : 'error', ...(event.success ? {} : { failure: (event.failure as StudioFailure | undefined) ?? studioFailure(event.result) }) }; copy[copy.length - 1] = { ...last, toolCalls: tools }; }
             }
             return copy;
           });
@@ -2295,9 +2296,15 @@ function DesignArchitectDock({ showMessages, onComposerFocus, designRoom = 'icon
                 <div key={m.id} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '85%' }}>
                   {m.toolCalls && m.toolCalls.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
-                      {m.toolCalls.map((tc, i) => (
-                        <span key={i} style={{ fontSize: 10, padding: '2px 8px', borderRadius: 6, background: 'color-mix(in srgb, var(--accent) 10%, transparent)', border: '1px solid color-mix(in srgb, var(--accent) 25%, transparent)', color: tc.status === 'error' ? '#f38ba8' : tc.status === 'done' ? '#a6e3a1' : '#a78bfa' }}>
-                          {tc.status === 'done' ? '✓' : tc.status === 'error' ? '✕' : '⋯'} {tc.name}
+                      {m.toolCalls.map((tc, i) => tc.status === 'error' ? (
+                        // Plain words, never the tool's code name or its error (his ask, 25 Dec 2026).
+                        <span key={i} style={{ flexBasis: '100%', display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, lineHeight: 1.5, color: '#a6adc8' }}>
+                          <span aria-hidden style={{ width: 6, height: 6, borderRadius: 3, background: '#fbbf24', marginTop: 6, flexShrink: 0 }} />
+                          {tt(STUDIO_FAILURE_TEXT[tc.failure ?? 'tried'].key, STUDIO_FAILURE_TEXT[tc.failure ?? 'tried'].en)}
+                        </span>
+                      ) : (
+                        <span key={i} style={{ fontSize: 10, padding: '2px 8px', borderRadius: 6, background: 'color-mix(in srgb, var(--accent) 10%, transparent)', border: '1px solid color-mix(in srgb, var(--accent) 25%, transparent)', color: tc.status === 'done' ? '#a6e3a1' : '#a78bfa' }}>
+                          {tc.status === 'done' ? '✓' : '⋯'} {tc.name}
                         </span>
                       ))}
                     </div>

@@ -30,7 +30,8 @@ import {
 } from '@phosphor-icons/react';
 import type { ActivityItem, SidebarPosition } from '../App';
 import { getProviderKeys, testAndSaveProviderKey, setProviderKey, type ProviderField } from '../lib/provider-keys';
-import { t, useLocale, getLocale } from '../lib/i18n';
+import { t, tt, useLocale, getLocale } from '../lib/i18n';
+import { studioFailureText } from '@ava/core/creative';
 import { localYmd } from '@ava/core/dates';
 
 type PhIconType = React.ComponentType<{ size?: number; weight?: 'thin' | 'light' | 'regular' | 'bold' | 'fill' | 'duotone' }>;
@@ -1620,7 +1621,7 @@ function GenerationRail({ collapsed }: { collapsed?: boolean }) {
         const done = job.status === 'complete';
         const failed = job.status === 'failed';
         return (
-          <div key={job.id} title={job.error || job.prompt} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div key={job.id} title={failed ? (() => { const said = studioFailureText(job.error); return tt(said.key, said.en); })() : job.prompt} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
               <span style={{
                 fontSize: 11, color: '#a6adc8', textTransform: 'capitalize',
