@@ -14,6 +14,7 @@ src-tauri/resources/sidecar-bundle.mjs
 src-tauri/resources/data/
 src-tauri/resources/fonts/
 src-tauri/resources/blender-manual/
+src-tauri/resources/design-fonts/
 src-tauri/resources/unreal/
 
 # Updater signing key (NEVER commit the private key)

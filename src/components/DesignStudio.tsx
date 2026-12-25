@@ -725,13 +725,13 @@ export function DesignStudio() {
       const requestId = String(Date.now()) + Math.random();
       const onReply = (e: SidecarEvent) => {
         if (e.event !== 'brand_kit_fonts') return;
-        const data = e as unknown as { requestId: string; installed: string[] | null; google: string[] };
+        const data = e as unknown as { requestId: string; installed: string[] | null; ours?: string[]; google: string[] };
         if (data.requestId !== requestId) return;
         sc.offAny(onReply);
-        resolve({ installed: data.installed, google: data.google });
+        resolve({ installed: data.installed, ours: data.ours ?? [], google: data.google });
       };
       sc.onAny(onReply);
-      sc.brandKitFonts(requestId).catch(() => { sc.offAny(onReply); resolve({ installed: null, google: [] }); });
+      sc.brandKitFonts(requestId).catch(() => { sc.offAny(onReply); resolve({ installed: null, ours: [], google: [] }); });
     }),
     installFont: (family) => new Promise((resolve) => {
       const sc = getSidecar();

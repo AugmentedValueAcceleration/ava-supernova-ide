@@ -54,6 +54,8 @@
       "resources/data/*",
       "resources/fonts/*",
       "resources/blender-manual/*",
+      "resources/design-fonts/*",
+      "resources/design-fonts/licenses/*",
       "resources/unreal/*",
       "resources/unreal/native/*"
     ],

@@ -48,4 +48,7 @@ export async function copyDocumentAssets(outDir) {
   const manualDest = path.join(outDir, 'blender-manual');
   fs.mkdirSync(manualDest, { recursive: true });
   for (const f of fs.readdirSync(manual)) fs.copyFileSync(path.join(manual, f), path.join(manualDest, f));
+  // Ava's own fonts for GIMP and their licences, where core's our-fonts.ts looks
+  // beside the bundle. tauri.conf.json lists both folders.
+  fs.cpSync(path.resolve('..', 'core', 'vendor', 'design-fonts'), path.join(outDir, 'design-fonts'), { recursive: true });
 }
