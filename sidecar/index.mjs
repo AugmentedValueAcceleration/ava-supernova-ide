@@ -379,7 +379,7 @@ function handleCreativeUserAction(data) {
   } catch { /* non-fatal */ }
 }
 
-// ── Design Studio — shape-as-dial generation (mirror of the extension's
+// ── Creative Studio — picture generation (mirror of the extension's
 // DashboardPanel.handleAssetForgeGenerate) ──────────────────────────────────
 // The canvas hands us the armature + art-director prompt and we run the two-hop
 // pipeline on the user's OWN key: the image (an edit when there is a
@@ -2734,10 +2734,10 @@ async function handleInit(data) {
         }
         return { days: data.days ?? [] };
       },
-      // Design Studio control — the Design Architect's tools (design_find_shape,
-      // design_generate_icon, …) drive the open Design Studio canvas through this
-      // callback. It relays the command to the webview (which owns the shape
-      // library, brand kit and the shape-as-dial generate path) and resolves with
+      // Design Studio control — the Design Architect's tools (design_generate_image,
+      // design_generate_video, …) drive the open Design Studio canvas through this
+      // callback. It relays the command to the webview (which owns the
+      // canvas and the brand kit) and resolves with
       // what the canvas did. If the canvas isn't mounted nothing replies and the
       // timeout resolves with a clear "open the Studio" message. Mirror of the
       // extension's DashboardPanel.requestFromDesign.
@@ -2747,8 +2747,6 @@ async function handleInit(data) {
       designRoom: () => globalThis.__avaDesignRoom,
       designProject: () => globalThis.__avaProjectRoot ?? null,
       designControl: async (command, args) => {
-        const slow = command === 'generate_icon' || command === 'generate_set';
-        const setCount = command === 'generate_set' && Array.isArray(args?.shapes) ? args.shapes.length : 1;
         // Model-side generation is slow — a 12s default made generate_image time
         // out, so Ava saw "failed" and RETRIED while the first image was still
         // rendering (two generations). Give each lane a realistic ceiling.
@@ -2758,8 +2756,6 @@ async function handleInit(data) {
         //            still coming - and then the clip arrives anyway,
         //            contradicting what it just said.
         //   image  — Qwen-Image, tens of seconds
-        //   logo / explore — constructed vector (fast) but loads fonts + renders
-        //                    several candidates, so keep generous headroom
         const timeoutMs =
           command === 'generate_video' ? VIDEO_POLL_CEILING_MS + 60_000
           // A 13s read plus proxying the audio to a data: URL passes 12s, and
@@ -2769,8 +2765,6 @@ async function handleInit(data) {
           // has a comment about; voice was simply never added to the list.
           : command === 'generate_voice' ? 90_000
           : command === 'generate_image' ? 300_000
-          : (command === 'generate_logo' || command === 'explore_logos') ? 180_000
-          : slow ? Math.min(600_000, 90_000 * Math.max(1, setCount))
           : 12_000;
         const requestId = `dtr-${++designReqSeq}`;
         return new Promise((resolve) => {
@@ -3746,7 +3740,7 @@ async function handleMessage(data) {
     const effectiveContent = activeLane === 'health'
       ? getHealthRoomPrefix(typeof data.content === 'string' && data.content ? data.content : 'Help me with a plan.', getHealthProfileSummary(), getHealthPlansSummary(), getTrainingLogSummary(), talk)
       : activeLane === 'design'
-      ? getDesignStudioPrefix(typeof data.content === 'string' && data.content ? data.content : 'Help me design an icon.', designKitSummary, ['video', 'voice', 'icon', 'image', 'logo', 'model', 'gimp', 'brandkit'].includes(data.designRoom) ? data.designRoom : 'icon', missingApp + (typeof data.designPanel === 'string' ? data.designPanel.trim() : '') || undefined, designProjectContext, talk)
+      ? getDesignStudioPrefix(typeof data.content === 'string' && data.content ? data.content : 'Help me make something.', designKitSummary, ['video', 'voice', 'image', 'model', 'gimp', 'brandkit'].includes(data.designRoom) ? data.designRoom : 'video', missingApp + (typeof data.designPanel === 'string' ? data.designPanel.trim() : '') || undefined, designProjectContext, talk)
       : activeLane === 'learning'
       ? getTeachModePrefix(typeof data.content === 'string' && data.content ? data.content : 'Teach me something.', getLearningContext(), talk)
       : activeLane === 'brainstorm'
@@ -5135,8 +5129,7 @@ rl.on('line', async (line) => {
       handleCreativeUserAction(data);
       break;
     case 'asset_forge_generate':
-      // Design Studio: run the shape-as-dial pipeline on the user's Qwen key
-      // (Qwen image + local matte) and emit an `asset_forge_result` back to the canvas.
+      // Creative Studio: make the picture on the user's own key and emit an `asset_forge_result` back to the canvas.
       handleAssetForgeGenerate(data.body || {}).catch((err) =>
         emit({ event: 'asset_forge_result', success: false, error: err && err.message ? err.message : 'Generation failed' }));
       break;

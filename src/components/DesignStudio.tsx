@@ -1,8 +1,8 @@
 import { setStudioTalk, studioTalkOn } from '../lib/studio-talk';
 import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode, type CSSProperties } from 'react';
-import { PenNib, Paperclip as PhPaperclip } from '@phosphor-icons/react';
+import { Paperclip as PhPaperclip } from '@phosphor-icons/react';
 import { getSidecar, type SidecarEvent } from '../lib/sidecar';
-import { peekStudioHandoff, takeStudioHandoff, viewWithoutKey, STUDIO_HANDOFF_EVENT } from '../lib/studio-handoff';
+import { peekStudioHandoff, takeStudioHandoff, STUDIO_HANDOFF_EVENT } from '../lib/studio-handoff';
 import { ModelRoom, modelPanelSummary, type IdeModel } from './ModelRoom';
 import { useLibraryFolders, folderContextLine } from './LibraryFolders';
 import { useModeAvailability } from '../lib/mode-availability';
@@ -16,90 +16,26 @@ import { RoomModelPicker } from './RoomModelPicker';
 import { Select } from './Select';
 import { BrandKitsPage, type KitActions } from './BrandKitsPage';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { buildShapeSvg, svgToPngDataUrl } from '../lib/asset-forge/icon-svg';
-import { searchShapes, getShape, type ShapeHit } from '../lib/asset-forge/shape-library';
 import { activeKit, loadKits, upsertKit, connectKitStore, applyStoreKits, storeKits, type BrandKit, type KitShapes, type PieceDef } from '../lib/asset-forge/brand-kit';
-import { MATERIALS, armatureSvg, composeIconPrompt, ICON_NEGATIVE } from '../lib/asset-forge/generate';
-import { buildLettermark } from '../lib/asset-forge/logo/lettermark';
-import { typesetWordmark } from '../lib/asset-forge/logo/wordmark';
-import { composeLogoSystem, brandInk } from '../lib/asset-forge/logo/compose';
-import { emblemVariants } from '../lib/asset-forge/logo/emblem';
-import { fontById, suggestFont, WORDMARK_FONTS } from '../lib/asset-forge/logo/fonts';
-import { loadFont, registerWordmarkFonts } from '../lib/asset-forge/logo/pipeline';
-import { renderMark, renderElements, type MarkSpec, type MarkStyle } from '../lib/asset-forge/logo/mark-primitives';
-import type { LogoBrief, LogoSystem, LogoVariant } from '../lib/asset-forge/logo/types';
+import { withBrandDirection } from '../lib/asset-forge/generate';
 import { useCreativeGallery } from '../lib/creative-gallery';
 import { t, tt } from '../lib/i18n';
 import { STUDIO_FAILURE_TEXT, studioFailure, type StudioFailure } from '@ava/core/creative';
 
 /**
- * Design Studio (IDE) — guided icon design, mirrored faithfully from the VS Code
- * extension's dashboard-ui/pages/DesignStudio.tsx (Tailwind → inline styles).
+ * Creative Studio (IDE) — the same as the extension's dashboard-ui/pages/DesignStudio.tsx
+ * (Tailwind → inline styles). Pictures, clips and voices on the Open Canvas (the
+ * user's own Qwen or MiniMax key), and the GIMP and Blender rooms (ModelRoom),
+ * which make real files on their own computer. Icons and logos are made in the
+ * GIMP room: their own tabs went on 26 Dec 2026.
  *
- * Ava (the "Design Architect" persona, design lane) drives this canvas: she finds
- * a Lucide shape, authors an art-direction, and generates an on-brand icon via
- * "shape-as-dial" (Lucide armature → qwen-image-3.0-pro → server matte →
- * transparent PNG on the canvas). The design_* tools reach the canvas through the
- * sidecar's designControl → a `design_tool` event we handle here; the generation
- * itself runs host-side (sidecar) via assetForgeGenerate → `asset_forge_result`.
+ * Ava's design_* tools reach the canvas through the sidecar's designControl → a
+ * `design_tool` event we handle here; generation runs host-side (sidecar).
  *
  * The bottom Design Architect DOCK is a self-contained chat wired to the sidecar
  * on the 'design' surface (mirrors HealthRoomChat, lane === 'design').
  */
 
-type GenOutcome = { ok: boolean; dataUrl?: string; error?: string; model?: string };
-
-// Logo styles — REAL vector paints from the shape engine, not prompt words. A
-// gradient logo is a true SVG gradient: still scalable, still exact, no model.
-const LOGO_STYLES: { id: MarkStyle; labelKey: string }[] = [
-  { id: 'flat', labelKey: 'dash.studio.logo.style.flat' },
-  { id: 'gradient', labelKey: 'dash.studio.logo.style.gradient' },
-  { id: 'line', labelKey: 'dash.studio.logo.style.line' },
-  { id: 'duotone', labelKey: 'dash.studio.logo.style.duotone' },
-];
-/** Styles that paint with a second colour. */
-const TWO_TONE = (s: MarkStyle) => s === 'gradient' || s === 'duotone';
-
-/** How the mark gets made. */
-const MARK_TYPES: { id: 'letter' | 'geometry' | 'icon'; labelKey: string }[] = [
-  { id: 'geometry', labelKey: 'dash.studio.mark.geometry' },
-  { id: 'letter', labelKey: 'dash.studio.mark.letter' },
-  { id: 'icon', labelKey: 'dash.studio.mark.icon' },
-];
-
-/** Logo forms — the overall lockup shape Ava composes. */
-const LOGO_FORMS: { id: NonNullable<LogoBrief['form']>; labelKey: string }[] = [
-  { id: 'combination', labelKey: 'dash.studio.form.combination' },
-  { id: 'emblem', labelKey: 'dash.studio.form.emblem' },
-];
-
-// Compose N logo lockups into ONE contact-sheet SVG — a numbered grid Ava can
-// see all at once to compare and pick (best-of-N). Each lockup is embedded as a
-// nested <svg> with its own viewBox, so preserveAspectRatio fits it cleanly.
-function contactSheetSvg(items: { svg: string; label: string }[]): { svg: string; w: number; h: number } {
-  const n = items.length;
-  const cols = n <= 2 ? n : 2;
-  const rows = Math.ceil(n / cols);
-  const CELL = 380, PAD = 22, LBL = 36;
-  const W = cols * CELL + (cols + 1) * PAD;
-  const H = rows * (CELL + LBL) + (rows + 1) * PAD;
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const parts = [`<rect width="${W}" height="${H}" fill="#ffffff"/>`];
-  items.forEach((it, i) => {
-    const vbM = /viewBox="([\d.\-]+) ([\d.\-]+) ([\d.]+) ([\d.]+)"/.exec(it.svg);
-    const vb = vbM ? `${vbM[1]} ${vbM[2]} ${vbM[3]} ${vbM[4]}` : '0 0 100 100';
-    const inner = it.svg.replace(/^[\s\S]*?<svg[^>]*>/i, '').replace(/<\/svg>\s*$/i, '');
-    const col = i % cols, row = Math.floor(i / cols);
-    const x = PAD + col * (CELL + PAD), y = PAD + row * (CELL + LBL + PAD);
-    parts.push(`<rect x="${x}" y="${y}" width="${CELL}" height="${CELL}" rx="12" fill="#f5f5f7"/>`);
-    parts.push(`<svg x="${x + 26}" y="${y + 26}" width="${CELL - 52}" height="${CELL - 52}" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${inner}</svg>`);
-    parts.push(`<text x="${x + CELL / 2}" y="${y + CELL + 24}" text-anchor="middle" font-family="sans-serif" font-size="19" font-weight="600" fill="#111111">${i + 1}. ${esc(it.label)}</text>`);
-  });
-  return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${parts.join('')}</svg>`, w: W, h: H };
-}
-
-const CHECKER = 'repeating-conic-gradient(#221a30 0% 25%, #181123 0% 50%) 50% / 16px 16px';
-const PNG_SIZES = [1024, 512, 256, 128, 64, 32];
 // Collapsed height of the chat dock (handle + static composer). The dock is
 // bottom-anchored and animates its height COLLAPSED ⇄ 58% so the composer stays
 // pinned at the bottom while the conversation slides above it.
@@ -108,102 +44,7 @@ const DOCK_COLLAPSED = 112;
 const BORDER = 'var(--border, #2a2440)';
 const CARD_BORDER = 'color-mix(in srgb, var(--accent) 20%, transparent)';
 
-/** A selectable inspector pill (logo dials) — accent when on, muted when off. */
-const logoPill = (on: boolean): CSSProperties => ({
-  padding: '7px 10px', borderRadius: 8, cursor: 'pointer', fontSize: 11.5, textAlign: 'center',
-  border: `1px solid ${on ? 'color-mix(in srgb, var(--accent) 40%, transparent)' : CARD_BORDER}`,
-  background: on ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'rgba(26,16,40,0.5)',
-  color: on ? 'var(--accent)' : '#a6adc8',
-});
-
-// ── HSV↔hex helpers for the custom colour picker ────────────────────────────
 function clamp(n: number, lo: number, hi: number) { return Math.max(lo, Math.min(hi, n)); }
-function hsvToHex(h: number, s: number, v: number): string {
-  const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
-  let r = 0, g = 0, b = 0;
-  if (h < 60) { r = c; g = x; } else if (h < 120) { r = x; g = c; }
-  else if (h < 180) { g = c; b = x; } else if (h < 240) { g = x; b = c; }
-  else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
-  const to = (n: number) => Math.round((n + m) * 255).toString(16).padStart(2, '0');
-  return `#${to(r)}${to(g)}${to(b)}`.toUpperCase();
-}
-function hexToHsv(hex: string): { h: number; s: number; v: number } {
-  const m = /^#?([0-9a-fA-F]{6})$/.exec(hex);
-  if (!m) return { h: 0, s: 0, v: 1 };
-  const int = parseInt(m[1], 16);
-  const r = ((int >> 16) & 255) / 255, g = ((int >> 8) & 255) / 255, b = (int & 255) / 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-  let h = 0;
-  if (d) { if (max === r) h = ((g - b) / d) % 6; else if (max === g) h = (b - r) / d + 2; else h = (r - g) / d + 4; h *= 60; if (h < 0) h += 360; }
-  return { h, s: max ? d / max : 0, v: max };
-}
-
-// On-brand custom colour picker — bespoke popover (saturation/value square + hue
-// slider), Brand-Kit swatches + hex field. NO OS dialog.
-function ColorField({ value, onChange, swatches }: { value: string; onChange: (v: string) => void; swatches: string[] }) {
-  const [open, setOpen] = useState(false);
-  const [hex, setHex] = useState(value.toUpperCase());
-  const [hsv, setHsv] = useState(() => hexToHsv(value));
-  const ref = useRef<HTMLDivElement>(null);
-  const svRef = useRef<HTMLDivElement>(null);
-  const hueRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => setHex(value.toUpperCase()), [value]);
-  useEffect(() => { if (open) setHsv(hexToHsv(value)); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
-  }, [open]);
-
-  const commit = (next: { h: number; s: number; v: number }) => { setHsv(next); onChange(hsvToHex(next.h, next.s, next.v)); };
-  const onSv = (e: { clientX: number; clientY: number }) => {
-    const r = svRef.current?.getBoundingClientRect(); if (!r) return;
-    commit({ ...hsv, s: clamp((e.clientX - r.left) / r.width, 0, 1), v: clamp(1 - (e.clientY - r.top) / r.height, 0, 1) });
-  };
-  const onHue = (e: { clientX: number }) => {
-    const r = hueRef.current?.getBoundingClientRect(); if (!r) return;
-    commit({ ...hsv, h: clamp((e.clientX - r.left) / r.width, 0, 1) * 360 });
-  };
-  const pickExternal = (v: string) => { onChange(v); setHsv(hexToHsv(v)); };
-  const norm = value.toUpperCase();
-
-  return (
-    <div ref={ref} style={{ position: 'relative' }}>
-      <button onClick={() => setOpen(o => !o)} title={t('dash.studio.change_colour')} aria-label={t('dash.studio.change_colour')}
-        style={{ width: 28, height: 28, borderRadius: 6, cursor: 'pointer', border: `1px solid ${CARD_BORDER}`, background: value }} />
-      {open && (
-        <div style={{ position: 'absolute', zIndex: 60, top: 36, left: 0, width: 200, borderRadius: 8, border: `1px solid ${CARD_BORDER}`, background: '#1a1028', padding: 10, boxShadow: '0 8px 32px rgba(0,0,0,0.5)', userSelect: 'none' }}>
-          <div ref={svRef}
-            onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); onSv(e); }}
-            onPointerMove={e => { if (e.buttons) onSv(e); }}
-            style={{ position: 'relative', width: '100%', height: 120, borderRadius: 6, cursor: 'crosshair', marginBottom: 8, background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${hsv.h} 100% 50%))` }}>
-            <div style={{ position: 'absolute', width: 12, height: 12, borderRadius: '50%', border: '2px solid #fff', boxShadow: '0 1px 3px rgba(0,0,0,0.4)', transform: 'translate(-50%,-50%)', pointerEvents: 'none', left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%` }} />
-          </div>
-          <div ref={hueRef}
-            onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); onHue(e); }}
-            onPointerMove={e => { if (e.buttons) onHue(e); }}
-            style={{ position: 'relative', width: '100%', height: 12, borderRadius: 999, cursor: 'pointer', marginBottom: 10, background: 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)' }}>
-            <div style={{ position: 'absolute', top: '50%', width: 14, height: 14, borderRadius: '50%', border: '2px solid #fff', boxShadow: '0 1px 3px rgba(0,0,0,0.4)', transform: 'translate(-50%,-50%)', pointerEvents: 'none', left: `${(hsv.h / 360) * 100}%` }} />
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-            <span style={{ width: 24, height: 24, borderRadius: 6, border: `1px solid ${CARD_BORDER}`, flexShrink: 0, background: value }} />
-            <input value={hex}
-              onChange={e => { const v = e.target.value.toUpperCase(); setHex(v); if (/^#[0-9A-F]{6}$/.test(v)) pickExternal(v); }}
-              style={{ flex: 1, minWidth: 0, padding: '5px 8px', borderRadius: 6, fontSize: 11, background: 'rgba(26,16,40,0.6)', color: '#cdd6f4', border: `1px solid ${CARD_BORDER}`, outline: 'none' }} />
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {swatches.map((sw, i) => (
-              <button key={i} onClick={() => pickExternal(sw)} title={sw.toUpperCase()} aria-label={sw}
-                style={{ width: 24, height: 24, borderRadius: 6, cursor: 'pointer', border: `1px solid ${norm === sw.toUpperCase() ? 'var(--accent)' : CARD_BORDER}`, background: sw }} />
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 // Collapsible inspector group — clickable uppercase header + chevron.
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -226,7 +67,7 @@ function fmtTime(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-// A bespoke horizontal drag bar — same pointer technique as ColorField's hue
+// A bespoke horizontal drag bar — pointer capture, like a hue
 // slider (onPointerDown → setPointerCapture, onPointerMove while buttons held,
 // fraction derived from the track's bounding rect). Accent-filled progress + a
 // draggable circular thumb. Used for the video scrubber and the volume control.
@@ -269,7 +110,7 @@ const iconBtnStyle: CSSProperties = { display: 'inline-flex', alignItems: 'cente
 // Dark stage + hand-built transport (NO <video controls>). A hidden <video ref>
 // is wired so the controls "just work" the day a real src is set; with no src we
 // drive a fake playhead over the chosen placeholder duration so the design is
-// fully feelable. Scrubber = DragBar (ColorField pointer technique).
+// fully feelable. Scrubber = DragBar.
 function VideoStage({ durationSec, src, generating }: { durationSec: number; src?: string; generating?: boolean }) {
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0); // 0..1
@@ -401,7 +242,7 @@ function VideoStage({ durationSec, src, generating }: { durationSec: number; src
 // The signature element: a custom-drawn waveform on a devicePixelRatio-aware
 // <canvas>. Bars are a DETERMINISTIC function of index (no Math.random → stable
 // render). The waveform IS the scrubber: pointer down/move on it seeks (same
-// setPointerCapture technique as ColorField). Played bars bright accent,
+// setPointerCapture technique as DragBar). Played bars bright accent,
 // unplayed dimmed. No <audio controls> — a fake playhead sweeps on play.
 function deterministicAmp(i: number): number {
   // Layered sines over the bar index → an organic-but-stable envelope in 0..1.
@@ -526,12 +367,10 @@ function WaveformPlayer({ voiceName, durationSec }: { voiceName: string; duratio
   );
 }
 
-type ViewId = 'icon' | 'logo' | 'model' | 'gimp' | 'image' | 'video' | 'voice' | 'brandkit';
-/** The same ids at runtime, so a restored tab can be validated. Keep in step
- *  with ViewId above — an id missing here silently reopens on Icon. */
-
+type ViewId = 'model' | 'gimp' | 'image' | 'video' | 'voice' | 'brandkit';
 // The groups (his call, 3 Nov 2026), the same as the extension's
-// (dashboard-ui/src/lib/design-types.ts): Open Canvas · Brand & Web · 2D · 3D.
+// (dashboard-ui/src/lib/design-types.ts): Open Canvas · 2D · 3D
+// (Brand & Web went with the Icon and Logo tabs, 26 Dec 2026: GIMP makes both).
 // No "Game Dev" — a 3D model is as much for a product shot or a print as for a
 // game. ONLY rooms that work are listed — no SOON placeholders — and a group
 // with no working room is not shown, so 2D appears with its first room.
@@ -542,10 +381,6 @@ const GROUPS: { labelKey: string; label: string; accent: string; items: { id: Vi
     { id: 'voice' },
     { id: 'image' },
   ] },
-  { labelKey: 'dash.studio.group.brand_web', label: 'Brand & Web', accent: 'var(--accent)', items: [
-    { id: 'icon' },
-    { id: 'logo' },
-  ] },
   { labelKey: 'dash.studio.group.2d', label: '2D', accent: '#f0a24b', items: [
     { id: 'gimp' },
   ] },
@@ -554,11 +389,10 @@ const GROUPS: { labelKey: string; label: string; accent: string; items: { id: Vi
   ] },
 ] as { labelKey: string; label: string; accent: string; items: { id: ViewId; soon?: boolean }[] }[]).filter((g) => g.items.length > 0);
 
-/** The lanes that generate on the user's Qwen or MiniMax key (image, video,
- *  voice, and the icon lane's picture). With neither they are greyed out; Logo is
- *  drawn on the user's computer and Brand Kit generates nothing. Mirrors the
+/** The lanes that generate on the user's Qwen or MiniMax key. With neither they
+ *  are greyed out. GIMP, Blender and Brand Kit need no key. Mirrors the
  *  extension's KEY_VIEWS (dashboard-ui/src/lib/design-types.ts). */
-const KEY_VIEWS: readonly ViewId[] = ['video', 'voice', 'image', 'icon'];
+const KEY_VIEWS: readonly ViewId[] = ['video', 'voice', 'image'];
 
 export function DesignStudio() {
   const { qwen, minimax } = useModeAvailability().state.byok;
@@ -603,32 +437,19 @@ export function DesignStudio() {
       return sessionStorage.getItem('ava-open-work') ? 'gimp' : 'video';
     } catch { return 'video'; }
   });
-  // Without a Qwen or MiniMax key the image, video, voice and icon lanes can't
-  // make anything, so the Studio opens on Logo instead.
+  // Without a Qwen or MiniMax key the image, video and voice lanes can't make
+  // anything, so the Studio opens on GIMP instead, which needs neither.
   const hasMakerKey = qwen || minimax;
   const needsKey = (id: ViewId) => !hasMakerKey && KEY_VIEWS.includes(id);
   const { makerOf, choose: chooseMaker } = useMakers(makerKeys);
-  // Came here by a hand-off: art that needed the key goes to GIMP, not Logo.
-  const handedRef = useRef(peekStudioHandoff() !== null);
-  useEffect(() => {
-    if (!needsKey(view)) return;
-    const other = handedRef.current ? (viewWithoutKey(view) as ViewId) : 'logo';
-    setView(needsKey(other) ? 'logo' : other);
-  }, [hasMakerKey, view]);  // eslint-disable-line react-hooks/exhaustive-deps
-  // Which room the Design Architect chat should reflect. The Open-Canvas Video
-  // and Voiceover views map to their own rooms; everything else is the icon
-  // studio (greeting / chips / heading / persona all follow this).
-  const designRoom: 'icon' | 'video' | 'voice' | 'image' | 'logo' | 'model' | 'gimp' | 'brandkit' = view === 'video' ? 'video' : view === 'voice' ? 'voice' : view === 'image' ? 'image' : view === 'logo' ? 'logo' : view === 'model' ? 'model' : view === 'gimp' ? 'gimp' : 'icon';
+  useEffect(() => { if (needsKey(view)) setView('gimp'); }, [hasMakerKey, view]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // Which room the Design Architect chat reflects: greeting, chips, heading and persona.
+  const designRoom = view;
   // The model on the 3D room's stage — its brief goes to Ava with every turn.
   const [activeModel, setActiveModel] = useState<IdeModel | null>(null);
   // Library folders: when the piece on the stage is in one, Ava is told so (Phase 3).
   const { folders: libraryFolders, plans: libraryPlans } = useLibraryFolders();
   const [roomWork, setRoomWork] = useState<string[]>([]);
-
-  const [query, setQuery] = useState('');
-  const [shapeId, setShapeId] = useState('Bell');
-  const [color, setColor] = useState<string>(kit.palette.primary);
-  const [boardBg, setBoardBg] = useState(CHECKER);
 
   // ── Image lane (free-form Qwen-Image via sidecar — no armature, no matte) ──
   const [imageSrc, setImageSrc] = useState<string | null>(null);
@@ -678,11 +499,6 @@ export function DesignStudio() {
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const voiceResolverRef = useRef<((r: { ok: boolean; url?: string; error?: string }) => void) | null>(null);
 
-  const [materialId, setMaterialId] = useState('glass');
-  const [genResult, setGenResult] = useState<string | null>(null);
-  const [genStatus, setGenStatus] = useState<string | null>(null);
-  const [genError, setGenError] = useState<string | null>(null);
-  const [genSize, setGenSize] = useState(512);
   const [dockOpen, setDockOpen] = useState(false);
   const [openKit, setOpenKit] = useState<BrandKit | null>(null);
   // A kit piece was just opened: its room starts on a clean stage.
@@ -790,7 +606,6 @@ export function DesignStudio() {
     const take = (opening: boolean) => {
       const h = takeStudioHandoff();
       if (!h) return;
-      handedRef.current = true;
       // On opening, the first view already came from it (useState above).
       if (h.view && !opening) setView(h.view as ViewId);
       setDockOpen(true);
@@ -813,41 +628,10 @@ export function DesignStudio() {
     return () => window.clearTimeout(t2);
   }, [dockOpen]);
 
-  const material = MATERIALS.find(m => m.id === materialId) ?? MATERIALS[0];
-
-  const hits = useMemo(() => searchShapes(query, 24), [query]);
-  const shape = useMemo(() => getShape(shapeId), [shapeId]);
-
-  // Local creative gallery — design_save / set auto-save write the matted PNG here.
+  // Local creative gallery — finished pieces are saved here.
   const gallery = useCreativeGallery('image');
   const voiceGallery = useCreativeGallery('voice');
   const videoGallery = useCreativeGallery('video');
-
-  // ── Logo lane ────────────────────────────────────────────────────────────
-  // Constructed logo systems: a mark (letter / geometry / icon) + a real-font
-  // wordmark composed into every lockup, mono, and favicon — pure client-side
-  // SVG, no model. The dials are two-way: fed into Ava's brief, and synced back
-  // to what she actually built after a make (mirror of the icon lane).
-  const [logoSystem, setLogoSystem] = useState<LogoSystem | null>(null);
-  const [logoBusy, setLogoBusy] = useState(false);
-  const [logoVariant, setLogoVariant] = useState<LogoVariant>('primary');    // which variant is on the board
-  const [logoExplore, setLogoExplore] = useState<LogoSystem[] | null>(null); // best-of-N candidates; click to pick
-  const [logoFontId, setLogoFontId] = useState('');                          // font OPTION Ava respects
-  const [logoMark, setLogoMark] = useState('Star');                          // Lucide shape id (markType 'icon')
-  const [logoQuery, setLogoQuery] = useState('');                            // shape search (icon mark)
-  const [logoStyle, setLogoStyle] = useState<MarkStyle>('flat');
-  const [logoColour, setLogoColour] = useState<string>(kit.palette.primary); // the mark's brand colour
-  const [logoSecondary, setLogoSecondary] = useState<string>(kit.palette.accent || kit.palette.primary);
-  const [logoForm, setLogoForm] = useState<'combination' | 'emblem'>('combination');
-  const [logoTagline, setLogoTagline] = useState('');                        // emblem bottom text
-  const [logoMarkType, setLogoMarkType] = useState<'letter' | 'geometry' | 'icon'>('geometry');
-  // The wordmark's colour is its OWN decision — a gradient mark has no single hue
-  // for the word to borrow. 'ink' is a deep tint of the brand, not flat black.
-  const [logoWordColour, setLogoWordColour] = useState<'ink' | 'brand' | string>('ink');
-  const [logoContainer, setLogoContainer] = useState<'none' | 'ring'>('none');
-  const [logoSpec, setLogoSpec] = useState<MarkSpec | null>(null);           // the construction Ava last authored
-  const [logoBoard, setLogoBoard] = useState(CHECKER);                       // check-against board
-  const logoHits = useMemo(() => searchShapes(logoQuery, 24), [logoQuery]);
 
   // What the right-hand panel is set to, in one line, sent with every design-lane
   // turn. Ported from the extension, where it was the half that was missing: the
@@ -865,79 +649,9 @@ export function DesignStudio() {
     if (view === 'image') return mediaPanelLine('image', makerOf('image'), { size: imageSize });
     if (view === 'video') return mediaPanelLine('video', videoMaker, { seconds: videoDuration, aspect: videoAspect, resolution: videoResolution });
     if (view === 'voice') return mediaPanelLine('voice', voiceMaker, { voice: voiceName, language: voiceLanguage });
-    if (view !== 'logo') return undefined;
-    const bits = [
-      `form: ${logoForm}`,
-      logoForm === 'emblem' ? `tagline: ${logoTagline || '(none)'}` : '',
-      `mark type: ${logoMarkType}`,
-      logoMarkType === 'icon' ? `shape: ${logoMark}` : '',
-      logoMarkType === 'letter' ? `container: ${logoContainer}` : '',
-      logoMarkType === 'geometry' && logoSpec ? `current construction: ${logoSpec.concept}` : '',
-      `style: ${logoStyle}`,
-      `colour: ${logoColour}`,
-      TWO_TONE(logoStyle) ? `second colour: ${logoSecondary}` : '',
-      `wordmark font: ${logoFontId || suggestFont(kit.styleTags).id}`,
-      `wordmark colour: ${logoWordColour}`,
-    ].filter(Boolean);
-    return bits.join(' · ');
-  }, [view, activeModel, libraryFolders, libraryPlans, roomWork, openKit, kitTick, logoForm, logoTagline, logoMarkType, logoMark, logoContainer, logoSpec, logoStyle, logoColour, logoSecondary, logoWordColour, logoFontId, kit.styleTags, makerOf('image'), videoMaker, voiceMaker, voiceName, voiceLanguage, imageSize, videoDuration, videoAspect, videoResolution]);
-  // Register the bundled wordmark fonts (from bytes) when the Logo room opens, so
-  // the font picker previews each name in its own typeface.
-  useEffect(() => { if (view === 'logo') void registerWordmarkFonts(); }, [view]);
-
-  // A generated result belongs to one (shape × material × colour); invalidate.
-  useEffect(() => { setGenResult(null); setGenError(null); }, [shapeId, materialId, color]);
-
-  // Icons follow the active brand kit — when the kit (or its primary) changes,
-  // snap the icon colour to it. The logo lane already falls back to the kit
-  // colour in resolveLogoBrief, so this keeps the icon lane on-brand too.
-  useEffect(() => { setColor(kit.palette.primary); }, [kit.id, kit.palette.primary]);
-
-  // One generation in flight → one resolver. runGeneration parks it; the
-  // asset_forge_result listener fulfils it. Both a direct call and the Design
-  // Architect's tools await the same path.
-  const genResolverRef = useRef<((r: GenOutcome) => void) | null>(null);
-  const genResultRef = useRef<string | null>(null);
-  useEffect(() => { genResultRef.current = genResult; }, [genResult]);
-  // Which AI model made the picture on the canvas, so a later Save records it.
-  const genModelRef = useRef<string | undefined>(undefined);
-
-  // Shape-as-dial: render the shape to a duotone armature, hand it to the sidecar
-  // with an art-director prompt → Qwen-Image-edit → server matte. Returns a
-  // promise resolving with the matted result. `look` is Ava's authored art
-  // direction (or a material preset's text).
-  const runGeneration = useCallback((shapeHit: ShapeHit, look: string, colorHex: string): Promise<GenOutcome> => {
-    return new Promise<GenOutcome>((resolve) => {
-      genResolverRef.current = resolve;
-      setGenError(null); setGenResult(null);
-      setGenStatus('Preparing…');
-      svgToPngDataUrl(armatureSvg(shapeHit), 1024, 1024)
-        .then((armature) => {
-          const prompt = composeIconPrompt(shapeHit.label, look, colorHex);
-          setGenStatus('Generating with Qwen-Image…');
-          getSidecar().assetForgeGenerate({ prompt, referenceImage: armature, size: '1024*1024', negativePrompt: ICON_NEGATIVE }).catch((e) => {
-            genResolverRef.current = null;
-            const err = e instanceof Error ? e.message : 'Generation failed';
-            setGenError(err); setGenStatus(null);
-            resolve({ ok: false, error: err });
-          });
-        })
-        .catch((e) => {
-          genResolverRef.current = null;
-          const err = e instanceof Error ? e.message : 'Generation failed';
-          setGenError(err); setGenStatus(null);
-          resolve({ ok: false, error: err });
-        });
-    });
-  }, []);
-
-  const resolveShape = (idOrSubject: string): ShapeHit | null => {
-    const s = idOrSubject.trim();
-    if (!s) return null;
-    return getShape(s) ?? searchShapes(s, 1)[0] ?? null;
-  };
-
-  // ── Video lane wiring (mirror of the icon runGeneration/resolver pattern) ──
+    return undefined;
+  }, [view, activeModel, libraryFolders, libraryPlans, roomWork, openKit, kitTick, makerOf('image'), videoMaker, voiceMaker, voiceName, voiceLanguage, imageSize, videoDuration, videoAspect, videoResolution]);
+  // ── Video lane wiring ──
   // One video in flight → one parked resolver. runVideoGeneration asks the
   // sidecar to submit+poll and awaits the `asset_forge_video_result` event.
   type VideoOutcome = { ok: boolean; url?: string; error?: string };
@@ -974,7 +688,7 @@ export function DesignStudio() {
     });
   }, []);
 
-  // Save a matted PNG to the local creative gallery (transparent icon).
+  // Save a picture to the local creative gallery.
   // `aiModel` is the model that generated it, for the making record. Every
   // picture saved here was generated.
   const saveToLibrary = useCallback((dataUrl: string, title: string, designType?: string, aiModel?: string) => {
@@ -982,8 +696,7 @@ export function DesignStudio() {
   }, [gallery]);
 
   // ── Image lane wiring (mirror of runVideoGeneration) — free-form Qwen-Image
-  // via the sidecar with NO reference armature and matte:false (a hero / banner
-  // keeps its background; it isn't cut out like an icon). Auto-saves on success.
+  // via the sidecar with matte:false (a hero / banner keeps its background). Auto-saves on success.
   const runImageGeneration = (prompt: string, size: string, name?: string): Promise<{ ok: boolean; dataUrl?: string; error?: string; model?: string }> => {
     return new Promise((resolve) => {
       const title = name || (prompt.trim().split(/\s+/).slice(0, 6).join(' ') || 'Image').slice(0, 60);
@@ -997,7 +710,7 @@ export function DesignStudio() {
       setImageGenerating(true);
       // Layer the active brand's style onto the free-form prompt — the kit shapes
       // everything the studio makes. Title stays off the user's original words.
-      const branded = kit.styleTags?.length ? `${prompt} — style: ${kit.styleTags.join(', ')}` : prompt;
+      const branded = withBrandDirection(prompt, { styleTags: kit.styleTags, palette: kit.palette });
       getSidecar().assetForgeGenerate({ prompt: branded, size, matte: false }).catch((e) => {
         pendingImageRef.current = false;
         imageResolverRef.current = null;
@@ -1045,123 +758,6 @@ export function DesignStudio() {
     });
   };
 
-  // Build a whole logo SYSTEM from a brief — the mark (letter / geometry / icon),
-  // a real-font wordmark, every lockup, mono, and favicon. MONO is a second render
-  // of the SAME geometry (not a repaint), so the one-colour test can really fail.
-  const runLogoGeneration = async (brief: LogoBrief): Promise<{ ok: boolean; system?: LogoSystem; error?: string }> => {
-    try {
-      const font = fontById(brief.fontId);
-      const otf = await loadFont(font.file);
-      const wordmark = typesetWordmark(otf, brief.brandName);
-      const ink = ['#111111'];
-      const paint = [brief.palette.primary, brief.palette.accent ?? brief.palette.primary];
-
-      let symbolSvg: string;
-      let symbolMonoSvg: string;
-      if (brief.markType === 'letter') {
-        const letter = (color: string) => buildLettermark({ font: otf, text: brief.brandName, container: brief.container ?? 'none', color });
-        symbolSvg = letter(brief.palette.primary);
-        symbolMonoSvg = letter(ink[0]);
-      } else if (brief.markType === 'geometry') {
-        if (!brief.markSpec?.elements?.length) return { ok: false, error: 'No construction to build from — Ava must author a mark spec, or switch to a lettermark.' };
-        symbolSvg = renderMark(brief.markSpec, brief.style, paint);
-        symbolMonoSvg = renderMark(brief.markSpec, 'flat', ink);
-      } else {
-        const shape = resolveShape(brief.mark || brief.symbolDirection || brief.brandName);
-        if (!shape) return { ok: false, error: 'No shape found — search one (design_find_shape), construct a mark, or use a lettermark.' };
-        symbolSvg = renderElements(shape.elements, brief.style, paint);
-        symbolMonoSvg = renderElements(shape.elements, 'flat', ink);
-      }
-
-      const wordmarkColor =
-        brief.wordmarkColor === 'ink' ? brandInk(brief.palette.primary)
-        : brief.wordmarkColor === 'brand' ? brief.palette.primary
-        : brief.wordmarkColor;
-
-      const form = brief.form ?? 'combination';
-      let assets = composeLogoSystem({ symbolSvg, symbolMonoSvg, wordmark, primary: brief.palette.primary, wordmarkColor });
-      if (form === 'emblem') {
-        assets = emblemVariants(assets, {
-          font: otf, brandName: brief.brandName, tagline: brief.tagline,
-          markSvg: symbolSvg, markMonoSvg: symbolMonoSvg, color: brief.palette.primary,
-        });
-      }
-      return {
-        ok: true,
-        system: {
-          brandName: brief.brandName, fontId: brief.fontId, symbolSvg,
-          markType: brief.markType, form, style: brief.style, markSpec: brief.markSpec,
-          assets, rationale: brief.symbolDirection || undefined,
-        },
-      };
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Logo generation failed' };
-    }
-  };
-
-  // Resolve a logo BRIEF from tool args, falling back to the panel dials for
-  // anything Ava leaves unset. Shared by the single make (generate_logo) and the
-  // multi-candidate explore (explore_logos) so they can never drift apart.
-  const resolveLogoBrief = (args: Record<string, unknown>): { brief: LogoBrief } | { error: string } => {
-    const form: NonNullable<LogoBrief['form']> =
-      (args.form === 'combination' || args.form === 'emblem') ? args.form : logoForm;
-    const markType: LogoBrief['markType'] =
-      (args.mark_type === 'letter' || args.mark_type === 'geometry' || args.mark_type === 'icon') ? args.mark_type : logoMarkType;
-    const style: MarkStyle = LOGO_STYLES.some(s => s.id === args.style) ? (args.style as MarkStyle) : logoStyle;
-    const primary = (typeof args.colour === 'string' && /^#[0-9a-f]{6}$/i.test(args.colour)) ? args.colour : (logoColour || kit.palette.primary);
-    const accent = (typeof args.secondary === 'string' && /^#[0-9a-f]{6}$/i.test(args.secondary)) ? args.secondary : logoSecondary;
-    const wordmarkColor =
-      (args.wordmark_colour === 'ink' || args.wordmark_colour === 'brand' || (typeof args.wordmark_colour === 'string' && /^#[0-9a-f]{6}$/i.test(args.wordmark_colour)))
-        ? args.wordmark_colour as string : logoWordColour;
-    let markSpec: MarkSpec | undefined = logoSpec ?? undefined;
-    if (typeof args.mark_spec === 'string' && args.mark_spec.trim()) {
-      try {
-        const parsed = JSON.parse(args.mark_spec) as MarkSpec;
-        if (!Array.isArray(parsed?.elements) || !parsed.elements.length) throw new Error('spec has no elements');
-        markSpec = parsed;
-      } catch (e) {
-        return { error: `That mark spec isn't valid JSON: ${e instanceof Error ? e.message : String(e)}` };
-      }
-    }
-    return {
-      brief: {
-        brandName: (typeof args.brand_name === 'string' && args.brand_name.trim()) ? args.brand_name.trim() : kit.name,
-        fontId: (typeof args.font === 'string' && args.font) ? args.font : (logoFontId || suggestFont(kit.styleTags).id),
-        markType,
-        container: (args.container === 'ring' || args.container === 'none') ? args.container : logoContainer,
-        mark: (typeof args.mark === 'string' && args.mark.trim()) ? args.mark.trim() : logoMark,
-        markSpec,
-        form,
-        tagline: typeof args.tagline === 'string' ? args.tagline.trim() : logoTagline,
-        style,
-        wordmarkColor,
-        symbolDirection: typeof args.direction === 'string' ? args.direction : (markSpec?.concept ?? ''),
-        palette: { primary, accent },
-        styleTags: kit.styleTags,
-      },
-    };
-  };
-
-  // Save the WHOLE logo system to the Library — every variant, kept as SVG (true
-  // vector), under a shared `logo_<ts>_<variant>` id so the Library shows them as
-  // ONE logo card. Sequential so the metadata read-modify-write can't race.
-  const saveLogoSystemToLibrary = async (system: LogoSystem) => {
-    const group = `logo_${Date.now()}`;
-    const brand = system.brandName || 'logo';
-    for (const a of system.assets) {
-      await gallery.saveGenerated({
-        id: `${group}_${a.variant}`,
-        url: 'data:image/svg+xml,' + encodeURIComponent(a.svg),
-        title: `${brand} — ${a.label}`,
-        prompt: `${brand} logo — ${a.label}`,
-        ext: 'svg',
-        designType: 'logo',
-        // Built by code from shapes and fonts, not generated as a picture.
-        made: { origin: 'composed' },
-      }).catch(() => {});
-    }
-  };
-
   // ── Design Architect tool bridge ──────────────────────────────────────────
   // Ava's design_* tools reach here via the sidecar's designControl → a
   // `design_tool` event. We run the command against this canvas with the same
@@ -1173,69 +769,12 @@ export function DesignStudio() {
       getSidecar().designToolResult(m.requestId, ok, data, error).catch(() => {});
     const args = m.args || {};
     try {
-      if (m.command === 'find_shape') {
-        const q = String(args.query ?? '').trim();
-        const shapes = searchShapes(q, 8).map((s) => ({ id: s.id, label: s.label }));
-        reply(true, { shapes });
-        return;
-      }
-      if (m.command === 'generate_icon') {
-        // The name Ava suggested for it (29 Nov 2026); without one, the old derived name.
-        const name = typeof args.name === 'string' && args.name.trim() ? args.name.replace(/\s+/g, ' ').trim().slice(0, 80) : undefined;
-        const resolved = resolveShape(String(args.shape ?? ''));
-        if (!resolved) { reply(false, undefined, `No shape matches "${String(args.shape ?? '')}".`); return; }
-        const artDir = typeof args.art_direction === 'string' ? args.art_direction.trim() : '';
-        const matArg = MATERIALS.find((x) => x.id === args.material);
-        const mat = matArg ?? material; // for the inspector preset display
-        const look = artDir || mat.prompt; // Ava's authored look wins; material preset is the fallback
-        const col = typeof args.colour === 'string' && /^#[0-9a-fA-F]{6}$/.test(args.colour) ? args.colour : color;
-        // Sync the inspector so the user sees what she's making.
-        setView('icon'); setShapeId(resolved.id); if (matArg) setMaterialId(matArg.id);
-        setColor(col); if (typeof args.size === 'number') setGenSize(args.size);
-        const out = await runGeneration(resolved, look, col);
-        if (out.ok && out.dataUrl) {
-          // Saved to the Library straight away, as the extension does and as
-          // every other lane here does (29 Nov 2026).
-          const title = name || `${resolved.label}-${mat.label}`.toLowerCase().replace(/\s+/g, '-');
-          saveToLibrary(out.dataUrl, title, 'icon', out.model);
-          reply(true, { label: resolved.label, material: artDir ? 'custom-direction' : mat.label, title });
-        } else if (out.ok) reply(true, { label: resolved.label, material: artDir ? 'custom-direction' : mat.label });
-        else reply(false, undefined, out.error || 'Generation failed.');
-        return;
-      }
-      if (m.command === 'generate_set') {
-        // The name Ava suggested for it (29 Nov 2026); without one, the old derived name.
-        const name = typeof args.name === 'string' && args.name.trim() ? args.name.replace(/\s+/g, ' ').trim().slice(0, 80) : undefined;
-        const list = Array.isArray(args.shapes) ? (args.shapes as unknown[]).map(String) : [];
-        const artDir = typeof args.art_direction === 'string' ? args.art_direction.trim() : '';
-        const matArg = MATERIALS.find((x) => x.id === args.material);
-        const mat = matArg ?? material;
-        const look = artDir || mat.prompt; // one look held constant across the family
-        const col = typeof args.colour === 'string' && /^#[0-9a-fA-F]{6}$/.test(args.colour) ? args.colour : color;
-        setView('icon'); if (matArg) setMaterialId(matArg.id); setColor(col);
-        let made = 0; const failed: string[] = [];
-        for (const s of list.slice(0, 12)) {
-          const resolved = resolveShape(s);
-          if (!resolved) { failed.push(s); continue; }
-          setShapeId(resolved.id);
-          const out = await runGeneration(resolved, look, col);
-          if (out.ok && out.dataUrl) { made++; saveToLibrary(out.dataUrl, name ? `${name} — ${resolved.label}` : `${resolved.label}-${mat.label}`.toLowerCase().replace(/\s+/g, '-'), 'icon', out.model); }
-          else failed.push(resolved.label);
-        }
-        reply(true, { made, failed });
-        return;
-      }
       if (m.command === 'brand_kit') {
         // Everything else in design_brand_kit goes straight to the store. Assigning
         // what's on the canvas is the one action only the canvas can do.
         const slot = (['primary', 'mark', 'light', 'dark'] as const).find(x => x === args.slot) ?? 'primary';
-        let asset: string | null = null;
-        if (logoSystem) {
-          const v = logoSystem.assets.find(x => x.variant === logoVariant) ?? logoSystem.assets[0];
-          if (v) asset = 'data:image/svg+xml,' + encodeURIComponent(v.svg);
-        }
-        if (!asset) asset = imageSrc || genResultRef.current || null;
-        if (!asset) { reply(false, undefined, 'Nothing on the canvas to assign — design a logo, or make/open an image or icon first, then set it as the logo.'); return; }
+        const asset = imageSrc;
+        if (!asset) { reply(false, undefined, 'There is no picture on the canvas to use. Make one in the Image room first. A logo made in the GIMP room is saved to a kit from there instead.'); return; }
         const target = (typeof args.kit_id === 'string' ? loadKits().find(k => k.id === args.kit_id) : undefined) ?? (args.kit as BrandKit | undefined) ?? activeKit();
         upsertKit({ ...target, logo: { ...(target.logo ?? {}), [slot]: asset } });
         reply(true, { name: target.name, slot });
@@ -1304,108 +843,6 @@ export function DesignStudio() {
         else reply(false, undefined, out.error || 'Voice generation failed.');
         return;
       }
-      if (m.command === 'generate_logo') {
-        // Full logo make. The PANEL is the starting brief — whatever Ava leaves
-        // unset, the dials supply. Whatever she does set is synced back into them
-        // afterwards, so the panel always describes the logo actually on screen.
-        const resolved = resolveLogoBrief(args);
-        if ('error' in resolved) { reply(false, undefined, resolved.error); return; }
-        const brief = resolved.brief;
-        const { markSpec } = brief;
-        const primary = brief.palette.primary;
-        const accent = brief.palette.accent ?? primary;
-        const wordColour = brief.wordmarkColor;
-        setView('logo');
-        setLogoBusy(true); setLogoSystem(null); setLogoExplore(null); setLogoVariant('primary');
-        const out = await runLogoGeneration(brief);
-        setLogoBusy(false);
-        if (out.ok && out.system) {
-          setLogoSystem(out.system);
-          void saveLogoSystemToLibrary(out.system);   // auto-save to the Library, like every other lane
-          setDockOpen(false);                           // reveal the result on the canvas
-          // Sync the dials to what Ava actually built — the icon lane's pattern.
-          setLogoMarkType(brief.markType);
-          setLogoStyle(brief.style);
-          setLogoColour(primary);
-          setLogoSecondary(accent);
-          setLogoWordColour(wordColour);
-          setLogoForm(brief.form ?? 'combination');
-          setLogoTagline(brief.tagline ?? '');
-          setLogoFontId(brief.fontId);
-          if (brief.container) setLogoContainer(brief.container);
-          if (brief.markType === 'icon' && brief.mark) setLogoMark(brief.mark);
-          if (markSpec) setLogoSpec(markSpec);
-          // Rasterise the primary lockup so Ava SEES what she made — fed back via
-          // the tool's base64_image so she can judge the type and mark, not design
-          // blind. On white (the lockup's ground).
-          let preview: string | undefined;
-          try {
-            const primaryAsset = out.system.assets.find(a => a.variant === 'primary') ?? out.system.assets[0];
-            if (primaryAsset) {
-              const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(primaryAsset.svg);
-              const w = vb ? Math.round(parseFloat(vb[1])) : 640;
-              const h = vb ? Math.round(parseFloat(vb[2])) : 200;
-              const scale = Math.min(3, 900 / Math.max(w, 1));
-              const onWhite = primaryAsset.svg.replace(/(<svg[^>]*>)/, '$1<rect width="100%" height="100%" fill="#ffffff"/>');
-              const dataUrl = await svgToPngDataUrl(onWhite, Math.round(w * scale), Math.round(h * scale));
-              preview = dataUrl.replace(/^data:image\/png;base64,/, '');
-            }
-          } catch { /* preview is best-effort — the make already succeeded */ }
-          reply(true, { brandName: brief.brandName, markType: brief.markType, style: brief.style, concept: brief.symbolDirection, font: brief.fontId, variants: out.system.assets.length, preview });
-        }
-        else reply(false, undefined, out.error || 'Logo generation failed.');
-        return;
-      }
-      if (m.command === 'explore_logos') {
-        // Best-of-N: render several DIRECTIONS at once into one contact sheet so
-        // Ava can SEE them together and pick. Exploration only — the winner gets
-        // made properly via generate_logo afterwards.
-        const cands = Array.isArray(args.candidates) ? (args.candidates as Record<string, unknown>[]) : [];
-        if (cands.length < 2) { reply(false, undefined, 'Give at least two candidates to explore.'); return; }
-        const brandName = (typeof args.brand_name === 'string' && args.brand_name.trim()) ? args.brand_name.trim() : kit.name;
-        setView('logo');
-        setLogoBusy(true); setLogoSystem(null); setLogoExplore(null);
-        const systems: LogoSystem[] = [];
-        for (const c of cands.slice(0, 5)) {
-          const co: Record<string, unknown> = { ...c, brand_name: (c.brand_name as string) ?? brandName };
-          const rb = resolveLogoBrief(co);
-          if ('error' in rb) continue;
-          const out = await runLogoGeneration(rb.brief);
-          if (out.ok && out.system) systems.push(out.system);
-        }
-        setLogoBusy(false);
-        if (systems.length < 2) { reply(false, undefined, 'Could not render enough candidates — check the mark specs.'); return; }
-        setLogoExplore(systems);          // show the options on the canvas
-        setDockOpen(false);
-        // Contact sheet for Ava's eyes uses the STACKED lockup — a horizontal
-        // lockup shrinks the mark to nothing for a long name; stacked keeps it big.
-        const cell = (s: LogoSystem) => s.assets.find(a => a.variant === 'stacked')?.svg ?? s.assets.find(a => a.variant === 'primary')!.svg;
-        const items = systems.map(s => ({ svg: cell(s), label: `${fontById(s.fontId).label}${s.form === 'emblem' ? ' · emblem' : ''}` }));
-        const sheet = contactSheetSvg(items);
-        let preview: string | undefined;
-        try {
-          const dataUrl = await svgToPngDataUrl(sheet.svg, sheet.w, sheet.h);
-          preview = dataUrl.replace(/^data:image\/png;base64,/, '');
-        } catch { /* best-effort */ }
-        reply(true, { count: systems.length, preview });
-        return;
-      }
-      if (m.command === 'save') {
-        // A logo on the board saves the whole system; otherwise the icon canvas.
-        if (view === 'logo' && logoSystem) {
-          await saveLogoSystemToLibrary(logoSystem);
-          reply(true, { title: logoSystem.brandName, forms: logoSystem.assets.length });
-          return;
-        }
-        const url = genResultRef.current;
-        if (!url) { reply(false, undefined, 'Nothing on the canvas to save yet.'); return; }
-        const title = (typeof args.title === 'string' && args.title.trim())
-          ? args.title.trim()
-          : `${(getShape(shapeId)?.label ?? 'icon')}-${material.label}`.toLowerCase().replace(/\s+/g, '-');
-        saveToLibrary(url, title, 'icon', genModelRef.current);
-        reply(true, { title });
-        return;
-      }
       reply(false, undefined, `Unknown design command: ${m.command}`);
     } catch (e) {
       reply(false, undefined, e instanceof Error ? e.message : 'Design command failed');
@@ -1417,8 +854,6 @@ export function DesignStudio() {
     const handler = (event: SidecarEvent) => {
       if (event.event === 'asset_forge_result') {
         const ok = !!event.success && !!event.dataUrl;
-        // The free-form image lane shares this event with the icon lane; route by
-        // the pending flag so an image result doesn't land on the icon canvas.
         if (pendingImageRef.current) {
           pendingImageRef.current = false;
           setImageGenerating(false);
@@ -1430,14 +865,6 @@ export function DesignStudio() {
             resolveImg(ok ? { ok: true, dataUrl: event.dataUrl, model: event.model as string | undefined } : { ok: false, error: event.error || 'Generation failed' });
           }
           return;
-        }
-        if (ok) { genModelRef.current = event.model as string | undefined; setGenResult(event.dataUrl!); setDockOpen(false); } // icon ready → slide the chat down, reveal it
-        else setGenError(event.error || 'Generation failed');
-        setGenStatus(null);
-        const resolve = genResolverRef.current;
-        if (resolve) {
-          genResolverRef.current = null;
-          resolve(ok ? { ok: true, dataUrl: event.dataUrl, model: event.model as string | undefined } : { ok: false, error: event.error || 'Generation failed' });
         }
         return;
       }
@@ -1496,11 +923,6 @@ export function DesignStudio() {
     return () => { getSidecar().offAny(handler); };
   }, []);
 
-  const boards: { bg: string; label: string }[] = [
-    { bg: CHECKER, label: 'checker' }, { bg: '#000000', label: 'black' },
-    { bg: '#ffffff', label: 'white' }, { bg: kit.palette.surface, label: 'brand surface' },
-  ];
-
   const navBtn = (on: boolean): CSSProperties => ({
     display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '7px 10px', borderRadius: 8,
     fontSize: 12.5, textAlign: 'left', cursor: 'pointer',
@@ -1555,38 +977,7 @@ export function DesignStudio() {
           <div style={{ flex: 1 }} />
         </div>
 
-        {view === 'icon' ? (
-          <div style={{ flex: 1, minHeight: 0, padding: '20px 24px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <div style={{ marginBottom: 12 }}>
-              <h2 style={{ fontSize: 17, fontWeight: 400, color: '#cdd6f4', margin: 0 }}>{t('dash.studio.icon.title')}</h2>
-              <p style={{ fontSize: 12, color: '#8b8398', margin: '2px 0 0' }}>{t('dash.studio.icon.subtitle')}</p>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-              <span style={{ fontSize: 11, color: '#8b8398' }}>{t('dash.studio.check_against')}</span>
-              {boards.map(b => (
-                <button key={b.label} onClick={() => setBoardBg(b.bg)} title={b.label} aria-label={b.label}
-                  style={{ width: 20, height: 20, borderRadius: 4, cursor: 'pointer', background: b.bg, border: `1px solid ${boardBg === b.bg ? '#fff' : CARD_BORDER}` }} />
-              ))}
-            </div>
-            <div style={{ flex: 1, minHeight: 240, borderRadius: 12, border: `1px solid ${CARD_BORDER}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, position: 'relative', background: boardBg }}>
-              {genResult && <img src={genResult} alt="Generated icon" style={{ width: 200, height: 200, objectFit: 'contain' }} />}
-              {!genResult && !genStatus && shape && (
-                <>
-                  <div style={{ width: 132, height: 132, opacity: 0.8 }} dangerouslySetInnerHTML={{ __html: buildShapeSvg(shape.elements, 'flat', ['#8b93b8'], 2.6) }} />
-                  <p style={{ fontSize: 12, color: '#8b8398', maxWidth: 320, textAlign: 'center', lineHeight: 1.6 }}><b style={{ color: '#a6adc8', fontWeight: 500 }}>{t(`dash.studio.material.${material.id}`)}</b> {t('dash.studio.icon.material_desc')}</p>
-                </>
-              )}
-              {genStatus && (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, fontSize: 12.5, color: '#a6adc8' }}>
-                  <div style={{ width: 22, height: 22, borderRadius: '50%', border: `2px solid ${CARD_BORDER}`, borderTopColor: 'var(--accent)', animation: 'avaSpin 0.8s linear infinite' }} />
-                  {genStatus}
-                  <style>{'@keyframes avaSpin { to { transform: rotate(360deg) } }'}</style>
-                </div>
-              )}
-            </div>
-            {genError && <p style={{ fontSize: 12, color: '#f38ba8', marginTop: 10 }}>{genError}</p>}
-          </div>
-        ) : view === 'image' ? (
+        {view === 'image' ? (
           <div style={{ flex: 1, minHeight: 0, padding: '20px 24px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ marginBottom: 12 }}>
               <h2 style={{ fontSize: 17, fontWeight: 400, color: '#cdd6f4', margin: 0 }}>{t('dash.studio.image.title')}</h2>
@@ -1637,85 +1028,13 @@ export function DesignStudio() {
             )}
             {voiceError && <p style={{ fontSize: 12, color: '#f38ba8', marginTop: 10 }}>{voiceError}</p>}
           </div>
-        ) : view === 'logo' ? (
-          <div style={{ flex: 1, minHeight: 0, padding: '20px 24px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <div style={{ marginBottom: 12 }}>
-              <h2 style={{ fontSize: 17, fontWeight: 400, color: '#cdd6f4', margin: 0 }}>{t('dash.studio.logo.title')}</h2>
-              <p style={{ fontSize: 12, color: '#8b8398', margin: '2px 0 0' }}>{t('dash.studio.logo.subtitle')}</p>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-              <span style={{ fontSize: 11, color: '#8b8398' }}>{t('dash.studio.check_against')}</span>
-              {boards.map(b => (
-                <button key={b.label} onClick={() => setLogoBoard(b.bg)} title={b.label} aria-label={b.label}
-                  style={{ width: 20, height: 20, borderRadius: 4, cursor: 'pointer', background: b.bg, border: `1px solid ${logoBoard === b.bg ? '#fff' : CARD_BORDER}` }} />
-              ))}
-            </div>
-            <style>{`.logo-stage svg{max-height:150px;max-width:82%;width:auto;height:auto;display:block}.logo-chip svg{max-height:34px;max-width:100%;width:auto;height:auto;display:block}.logo-cand svg{max-height:120px;max-width:88%;width:auto;height:auto;display:block}`}</style>
-            <div style={{ flex: 1, minHeight: 220, borderRadius: 12, border: `1px solid ${CARD_BORDER}`, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden', background: logoBoard }}>
-              {/* Best-of-N: the options grid. Click one to pick it as the logo. */}
-              {logoExplore && !logoBusy && (
-                <div style={{ width: '100%', height: '100%', overflowY: 'auto', padding: 16 }}>
-                  <div style={{ display: 'grid', gap: 12, gridTemplateColumns: `repeat(${logoExplore.length <= 2 ? logoExplore.length : 2}, 1fr)` }}>
-                    {logoExplore.map((s, i) => {
-                      const shown = s.assets.some(x => x.variant === 'stacked') ? 'stacked' as const : 'primary' as const;
-                      const a = s.assets.find(x => x.variant === shown)!;
-                      return (
-                        <button key={i} onClick={() => { setLogoSystem(s); setLogoVariant(shown); setLogoExplore(null); void saveLogoSystemToLibrary(s); }} title={`Pick ${i + 1}`}
-                          style={{ background: logoBoard, borderRadius: 8, border: `1px solid ${CARD_BORDER}`, cursor: 'pointer', padding: 16, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                          <div className="logo-cand" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: 150 }} dangerouslySetInnerHTML={{ __html: a.svg.replace(/\s(width|height)="[^"]*"/g, '') }} />
-                          <div style={{ fontSize: 10.5, color: '#8b8398', fontWeight: 500 }}>{i + 1}. {fontById(s.fontId).label}{s.form === 'emblem' ? ' · emblem' : ''}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p style={{ textAlign: 'center', fontSize: 11, color: '#8b8398', marginTop: 12 }}>{t('dash.studio.logo.pick_hint')}</p>
-                </div>
-              )}
-              {logoSystem && !logoExplore && !logoBusy && (() => {
-                const a = logoSystem.assets.find(x => x.variant === logoVariant) ?? logoSystem.assets[0];
-                return <div className="logo-stage" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', padding: 32 }} dangerouslySetInnerHTML={{ __html: a.svg.replace(/\s(width|height)="[^"]*"/g, '') }} />;
-              })()}
-              {!logoSystem && !logoExplore && !logoBusy && (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center', padding: '0 32px', pointerEvents: 'none' }}>
-                  <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v10M7 12h10" opacity="0.5" /></svg>
-                  <div style={{ fontSize: 13.5, color: '#a6adc8' }}>{t('dash.studio.logo.empty_title')} {kit.name}</div>
-                  <div style={{ fontSize: 12, color: '#8b8398', maxWidth: 360, lineHeight: 1.6 }}>{t('dash.studio.logo.empty_desc')}</div>
-                </div>
-              )}
-              {logoBusy && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, background: 'rgba(12,8,20,0.6)' }}>
-                  <div style={{ width: 26, height: 26, borderRadius: '50%', border: `2px solid ${CARD_BORDER}`, borderTopColor: 'var(--accent)', animation: 'avaSpin 0.8s linear infinite' }} />
-                  <div style={{ fontSize: 12.5, color: '#a6adc8' }}>{t('dash.studio.logo.busy')}</div>
-                  <style>{'@keyframes avaSpin { to { transform: rotate(360deg) } }'}</style>
-                </div>
-              )}
-            </div>
-            {/* Variant strip — pick which form sits on the board. */}
-            {logoSystem && !logoExplore && !logoBusy && (
-              <div style={{ marginTop: 12, display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
-                {logoSystem.assets.map(a => (
-                  <button key={a.variant} onClick={() => setLogoVariant(a.variant)} title={a.label}
-                    style={{ flexShrink: 0, width: 76, borderRadius: 8, overflow: 'hidden', cursor: 'pointer', border: `1px solid ${logoVariant === a.variant ? 'var(--accent)' : CARD_BORDER}`, background: 'transparent' }}>
-                    <div className="logo-chip" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 44, padding: '0 8px', background: a.variant === 'mono-light' ? '#1b1b22' : '#ffffff' }} dangerouslySetInnerHTML={{ __html: a.svg.replace(/\s(width|height)="[^"]*"/g, '') }} />
-                    <div style={{ padding: 4, fontSize: 8.5, color: '#8b8398', borderTop: `1px solid ${CARD_BORDER}`, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.label}</div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
         ) : view === 'model' ? (
           <ModelRoom key="blender" tool="blender" startFresh={pieceStart} busy={designBusy} onActiveModel={setActiveModel} onRoster={setRoomWork} />
         ) : view === 'gimp' ? (
           <ModelRoom key="gimp" tool="gimp" startFresh={pieceStart} busy={designBusy} onActiveModel={setActiveModel} onRoster={setRoomWork} />
         ) : view === 'brandkit' ? (
           <BrandKitsPage actions={kitActions} onOpenKit={setOpenKit} />
-        ) : (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, textAlign: 'center', padding: '0 40px', color: '#8b8398' }}>
-            <PenNib weight="duotone" size={26} style={{ color: 'var(--accent)' }} />
-            <span style={{ fontSize: 15, color: '#a6adc8' }}>{t(`dash.studio.asset.${view}`)}</span>
-            <span style={{ maxWidth: 420, fontSize: 13, lineHeight: 1.6 }}>{t('dash.studio.coming_soon')}</span>
-          </div>
-        )}
+        ) : null}
 
         {/* DESIGN ARCHITECT DOCK — bottom-anchored; the composer stays static while
             the conversation slides up above it (height animates COLLAPSED ⇄ 58%). */}
@@ -1736,159 +1055,6 @@ export function DesignStudio() {
           </div>
         </div>
       </div>
-
-      {/* RIGHT RAIL — the inspector (icon lane) */}
-      {view === 'icon' && (
-        <aside style={{ width: 320, flexShrink: 0, borderLeft: `1px solid ${BORDER}`, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <Section title={t('dash.studio.icon.shape')}>
-              <input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('dash.studio.icon.shape_search_ph')}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: 8, fontSize: 12, outline: 'none', background: 'rgba(26,16,40,0.5)', color: '#cdd6f4', border: `1px solid ${CARD_BORDER}`, boxSizing: 'border-box' }} />
-              {/* No Tailwind reset in the IDE, so the injected shape SVGs render
-                  inline at default size and spill out of their tiles onto the
-                  caption below. This scopes them to fit their box cleanly. */}
-              <style>{`.ava-ds-tile{overflow:hidden;display:flex;align-items:center;justify-content:center}.ava-ds-tile svg{display:block;width:100%;height:100%}`}</style>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 7, marginTop: 10 }}>
-                {hits.map((h: ShapeHit) => {
-                  const on = h.id === shapeId;
-                  return (
-                    <button key={h.id} className="ava-ds-tile" onClick={() => setShapeId(h.id)} title={h.label} aria-label={h.label}
-                      style={{ aspectRatio: '1 / 1', borderRadius: 8, cursor: 'pointer', padding: 9, background: on ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'rgba(26,16,40,0.5)', border: `1px solid ${on ? 'var(--accent)' : CARD_BORDER}` }}
-                      dangerouslySetInnerHTML={{ __html: buildShapeSvg(h.elements, 'line', [on ? '#c9a2ff' : '#8b93b8']) }} />
-                  );
-                })}
-              </div>
-              <p style={{ fontSize: 10.5, color: '#8b8398', marginTop: 12 }}>{t('dash.studio.icon.shape_credit')}</p>
-            </Section>
-
-            <Section title={t('dash.studio.icon.material')}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                {MATERIALS.map(m => {
-                  const on = materialId === m.id;
-                  return (
-                    <button key={m.id} onClick={() => setMaterialId(m.id)} title={t(`dash.studio.material.${m.id}`)}
-                      style={{ padding: '7px 10px', borderRadius: 8, cursor: 'pointer', fontSize: 11.5, textAlign: 'center', border: `1px solid ${on ? 'color-mix(in srgb, var(--accent) 40%, transparent)' : CARD_BORDER}`, background: on ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'rgba(26,16,40,0.5)', color: on ? 'var(--accent)' : '#a6adc8' }}>{t(`dash.studio.material.${m.id}`)}</button>
-                  );
-                })}
-              </div>
-              <p style={{ fontSize: 10.5, color: '#8b8398', marginTop: 6 }}>{t('dash.studio.icon.material_hint')}</p>
-            </Section>
-
-            <Section title={t('dash.studio.icon.icon_colour')}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', fontSize: 12, color: '#a6adc8' }}>
-                <ColorField value={color} onChange={setColor} swatches={Object.values(kit.palette)} />
-                {t('dash.studio.icon.icon_colour')}
-                <code style={{ marginLeft: 'auto', fontSize: 10.5, color: '#8b8398' }}>{color.toUpperCase()}</code>
-              </div>
-              <p style={{ fontSize: 10.5, color: '#8b8398', marginTop: 4 }}>{t('dash.studio.icon.colour_hint')}</p>
-            </Section>
-
-            <Section title={t('dash.studio.output')}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: '#a6adc8', padding: '5px 0' }}>
-                <span>{t('dash.studio.icon.size')}</span>
-                <Select size="sm" style={{ width: 118 }} value={String(genSize)} onChange={v => setGenSize(Number(v))}
-                  options={PNG_SIZES.map(s => ({ value: String(s), label: `${s} × ${s}` }))} />
-              </div>
-              <p style={{ fontSize: 10.5, color: '#8b8398' }}>{t('dash.studio.icon.output_hint')}</p>
-            </Section>
-          </div>
-          {/* No Generate button — Ava generates. Ask her in the dock. */}
-        </aside>
-      )}
-
-      {/* RIGHT RAIL — the inspector (logo lane). Two-way dials: they seed Ava's
-          brief and sync back to whatever she builds. */}
-      {view === 'logo' && (
-        <aside style={{ width: 320, flexShrink: 0, borderLeft: `1px solid ${BORDER}`, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <Section title={t('dash.studio.logo.form')}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                {LOGO_FORMS.map(f => (
-                  <button key={f.id} onClick={() => setLogoForm(f.id)} style={logoPill(logoForm === f.id)}>{t(`dash.studio.logo.form.${f.id}`)}</button>
-                ))}
-              </div>
-              {logoForm === 'emblem' && (
-                <input value={logoTagline} onChange={e => setLogoTagline(e.target.value)} placeholder={t('dash.studio.logo.tagline_ph')}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: 8, fontSize: 12, outline: 'none', background: 'rgba(26,16,40,0.5)', color: '#cdd6f4', border: `1px solid ${CARD_BORDER}`, boxSizing: 'border-box', marginTop: 8 }} />
-              )}
-            </Section>
-
-            <Section title={t('dash.studio.logo.mark_type')}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                {MARK_TYPES.map(mt => (
-                  <button key={mt.id} onClick={() => setLogoMarkType(mt.id)} style={logoPill(logoMarkType === mt.id)}>{t(`dash.studio.marktype.${mt.id}`)}</button>
-                ))}
-              </div>
-              {logoMarkType === 'icon' && (
-                <>
-                  <style>{`.ava-ds-tile{overflow:hidden;display:flex;align-items:center;justify-content:center}.ava-ds-tile svg{display:block;width:100%;height:100%}`}</style>
-                  <input value={logoQuery} onChange={e => setLogoQuery(e.target.value)} placeholder={t('dash.studio.logo.shape_search_ph')}
-                    style={{ width: '100%', padding: '8px 12px', borderRadius: 8, fontSize: 12, outline: 'none', background: 'rgba(26,16,40,0.5)', color: '#cdd6f4', border: `1px solid ${CARD_BORDER}`, boxSizing: 'border-box', marginTop: 8 }} />
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 7, marginTop: 8 }}>
-                    {logoHits.map((h: ShapeHit) => {
-                      const on = h.id === logoMark;
-                      return (
-                        <button key={h.id} className="ava-ds-tile" onClick={() => setLogoMark(h.id)} title={h.label} aria-label={h.label}
-                          style={{ aspectRatio: '1 / 1', borderRadius: 8, cursor: 'pointer', padding: 9, background: on ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'rgba(26,16,40,0.5)', border: `1px solid ${on ? 'var(--accent)' : CARD_BORDER}` }}
-                          dangerouslySetInnerHTML={{ __html: buildShapeSvg(h.elements, 'line', [on ? '#c9a2ff' : '#8b93b8']) }} />
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-              {logoMarkType === 'letter' && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginTop: 8 }}>
-                  {(['none', 'ring'] as const).map(c => (
-                    <button key={c} onClick={() => setLogoContainer(c)} style={logoPill(logoContainer === c)}>{c === 'none' ? t('dash.studio.logo.container.none') : t('dash.studio.logo.container.ring')}</button>
-                  ))}
-                </div>
-              )}
-              {logoMarkType === 'geometry' && (
-                <p style={{ fontSize: 10.5, color: '#8b8398', marginTop: 8 }}>{logoSpec ? `${t('dash.studio.logo.construction')}: ${logoSpec.concept}` : t('dash.studio.logo.construction_hint')}</p>
-              )}
-            </Section>
-
-            <Section title={t('dash.studio.logo.style')}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                {LOGO_STYLES.map(s => (
-                  <button key={s.id} onClick={() => setLogoStyle(s.id)} style={logoPill(logoStyle === s.id)}>{t(`dash.studio.style.${s.id}`)}</button>
-                ))}
-              </div>
-            </Section>
-
-            <Section title={t('dash.studio.logo.mark_colour')}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', fontSize: 12, color: '#a6adc8' }}>
-                <ColorField value={logoColour} onChange={setLogoColour} swatches={Object.values(kit.palette)} />
-                {t('dash.studio.logo.mark_colour')}
-                <code style={{ marginLeft: 'auto', fontSize: 10.5, color: '#8b8398' }}>{logoColour.toUpperCase()}</code>
-              </div>
-              {TWO_TONE(logoStyle) && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', fontSize: 12, color: '#a6adc8' }}>
-                  <ColorField value={logoSecondary} onChange={setLogoSecondary} swatches={Object.values(kit.palette)} />
-                  {t('dash.studio.logo.second_colour')}
-                  <code style={{ marginLeft: 'auto', fontSize: 10.5, color: '#8b8398' }}>{logoSecondary.toUpperCase()}</code>
-                </div>
-              )}
-            </Section>
-
-            <Section title={t('dash.studio.logo.wordmark')}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: '#a6adc8', padding: '5px 0' }}>
-                <span>{t('dash.studio.logo.font')}</span>
-                <Select size="sm" style={{ width: 150 }} value={logoFontId || suggestFont(kit.styleTags).id} onChange={v => setLogoFontId(v)}
-                  options={WORDMARK_FONTS.map(f => ({ value: f.id, label: f.label }))} />
-              </div>
-              <div style={{ fontSize: 11, color: '#8b8398', margin: '2px 0 6px' }}>{t('dash.studio.logo.wordmark_colour')}</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                {(['ink', 'brand'] as const).map(w => (
-                  <button key={w} onClick={() => setLogoWordColour(w)} style={logoPill(logoWordColour === w)}>{w === 'ink' ? t('dash.studio.logo.wc.ink') : t('dash.studio.logo.wc.brand')}</button>
-                ))}
-              </div>
-              <p style={{ fontSize: 10.5, color: '#8b8398', marginTop: 6 }}>{t('dash.studio.logo.wc.ink_desc')}</p>
-            </Section>
-          </div>
-          {/* No Generate button — Ava designs. Ask her in the dock. */}
-        </aside>
-      )}
 
       {/* RIGHT RAIL — the inspector (image lane) */}
       {view === 'image' && (
@@ -2016,11 +1182,6 @@ const drid = () => `ds-${++_drid}-${Date.now()}`;
 // Keys, not text — module-level, so resolved strings would freeze at import.
 // Both label AND prompt are translated: the prompt is prefilled into the
 // composer, and a Spanish user should not watch an English sentence appear.
-const DOCK_STARTERS: { icon: string; key: string }[] = [
-  { icon: '🔔', key: 'dash.studio.starter.icon.1' },
-  { icon: '🎛', key: 'dash.studio.starter.icon.2' },
-  { icon: '🎨', key: 'dash.studio.starter.icon.3' },
-];
 
 // Open-Canvas Video room starters — verbatim room copy (label → prefill prompt).
 const DOCK_STARTERS_VIDEO: { icon: string; key: string }[] = [
@@ -2030,23 +1191,13 @@ const DOCK_STARTERS_VIDEO: { icon: string; key: string }[] = [
   { icon: '📱', key: 'dash.studio.starter.video.4' },
 ];
 
+const chip = (key: string, icon = '◆') => ({ icon, key });
+const DOCK_STARTERS_MODEL = [1, 2, 3, 4].map((n) => chip(`dash.studio.starter.model.${n}`));
+const DOCK_STARTERS_GIMP = ['logo', 'icon', 'set', 'ui', 'sprites', 'web'].map((n) => chip(`dash.studio.starter.gimp.${n}`));
+const DOCK_STARTERS_KIT = [1, 2].map((n) => chip(`dash.studio.starter.kit.${n}`));
+const DOCK_STARTERS_IMAGE = [1, 2, 3, 4].map((n) => ({ ...chip(`ext.chat.starter.image.${n}`, '✦'), labelKey: `ext.chat.starter.image.${n}_l` }));
+
 // Open-Canvas Voiceover room starters — verbatim room copy (label → prefill prompt).
-// The 3D room's chips — English fallbacks until the extractor translates them
-// (same four as the extension's ChatContainer).
-const DOCK_STARTERS_MODEL: { icon: string; key: string; label?: string; prompt?: string }[] = [
-  { icon: '◆', key: 'dash.studio.starter.model.1', label: 'A prop for my game', prompt: 'I need a prop for my game — help me work out the brief.' },
-  { icon: '◆', key: 'dash.studio.starter.model.2', label: 'A worn wooden crate', prompt: 'Let\u2019s make a worn wooden supply crate, game-ready.' },
-  { icon: '◆', key: 'dash.studio.starter.model.3', label: 'A product for a render', prompt: 'I want a 3D model of a product for a clean studio render.' },
-  { icon: '◆', key: 'dash.studio.starter.model.4', label: 'Something to 3D print', prompt: 'I want to design something to 3D print — help me get it right.' },
-];
-
-const DOCK_STARTERS_GIMP: { icon: string; key: string; label?: string; prompt?: string }[] = [
-  { icon: '◆', key: 'dash.studio.starter.gimp.1', label: 'A matching icon set', prompt: 'I need a matching set of icons — help me work out the brief.' },
-  { icon: '◆', key: 'dash.studio.starter.gimp.2', label: 'Game UI', prompt: 'I need UI for my game: buttons, frames and bars that match.' },
-  { icon: '◆', key: 'dash.studio.starter.gimp.3', label: 'A sprite sheet', prompt: 'I want to make a sprite sheet — help me get it right.' },
-  { icon: '◆', key: 'dash.studio.starter.gimp.4', label: 'Web graphics', prompt: 'I need graphics for my website, sized properly.' },
-];
-
 const DOCK_STARTERS_VOICE: { icon: string; key: string }[] = [
   { icon: '🎙', key: 'dash.studio.starter.voice.1' },
   { icon: '🗣', key: 'dash.studio.starter.voice.2' },
@@ -2056,7 +1207,7 @@ const DOCK_STARTERS_VOICE: { icon: string; key: string }[] = [
 
 const DESIGN_CHAT_KEY = 'ava-ide-design-chat';
 
-function DesignArchitectDock({ showMessages, onComposerFocus, designRoom = 'icon', designPanel, onBusyChange }: { showMessages: boolean; onComposerFocus: () => void; designRoom?: 'icon' | 'video' | 'voice' | 'image' | 'logo' | 'model' | 'gimp' | 'brandkit'; designPanel?: string; onBusyChange?: (busy: boolean) => void }) {
+function DesignArchitectDock({ showMessages, onComposerFocus, designRoom = 'video', designPanel, onBusyChange }: { showMessages: boolean; onComposerFocus: () => void; designRoom?: ViewId; designPanel?: string; onBusyChange?: (busy: boolean) => void }) {
   // Persist the design conversation like every other room — it was pure local
   // state before, so it vanished on every reload / tab switch.
   const [messages, setMessages] = useState<DockMessage[]>(() => {
@@ -2241,21 +1392,24 @@ function DesignArchitectDock({ showMessages, onComposerFocus, designRoom = 'icon
 
   const hasSpoken = messages.some((m) => m.role === 'user');
 
-  // Room-aware empty state — the Design Architect greeting, heading and starter
-  // chips follow the operator into the Open Canvas (Video / Voiceover). Icon
-  // keeps the current studio copy exactly. No name is threaded into this dock,
-  // so the greeting renders "Hey — …" (matching the existing name-less card).
-  const dockStarters: { icon: string; key: string; label?: string; prompt?: string }[] = designRoom === 'video' ? DOCK_STARTERS_VIDEO : designRoom === 'voice' ? DOCK_STARTERS_VOICE : designRoom === 'model' ? DOCK_STARTERS_MODEL : designRoom === 'gimp' ? DOCK_STARTERS_GIMP : DOCK_STARTERS;
-  const dockHeading = designRoom === 'video' ? 'Direct with Ava' : designRoom === 'voice' ? 'Voice with Ava' : designRoom === 'model' ? 'Build in 3D with Ava' : designRoom === 'gimp' ? 'Make it in GIMP with Ava' : 'Design an icon with the Architect';
+  // The greeting, heading and starter chips follow the room. No name is threaded
+  // into this dock, so the greeting renders "Hey — …".
+  const dockStarters: { icon: string; key: string; labelKey?: string }[] = {
+    video: DOCK_STARTERS_VIDEO, voice: DOCK_STARTERS_VOICE, image: DOCK_STARTERS_IMAGE,
+    model: DOCK_STARTERS_MODEL, gimp: DOCK_STARTERS_GIMP, brandkit: DOCK_STARTERS_KIT,
+  }[designRoom];
+  const dockHeading = designRoom === 'video' ? 'Direct with Ava' : designRoom === 'voice' ? 'Voice with Ava' : designRoom === 'model' ? 'Build in 3D with Ava' : designRoom === 'gimp' ? 'Make it in GIMP with Ava' : designRoom === 'brandkit' ? 'Build your brand with Ava' : 'Compose with Ava';
   const dockGreeting = designRoom === 'video'
     ? "Hey — Design Architect here, and we're on the Open Canvas. What are we filming? Give me the shot — subject, mood, the motion you want — and I'll direct it and render it right here."
     : designRoom === 'gimp'
-    ? "Hey — let's make something in GIMP. Tell me what you need and where it'll be seen: a set of icons, game UI, a sprite sheet, a texture, web graphics. I'll look at what it has to sit beside, put a brief on the card for you to question, then we make it together in layers you can open and change yourself."
+    ? "Hey — let's make something in GIMP. Tell me what you need and where it'll be seen: a logo, an icon or a whole set, game UI, a sprite sheet, a texture, web graphics. I'll look at what it has to sit beside, put a brief on the card for you to question, then we make it together in layers you can open and change yourself."
     : designRoom === 'model'
     ? "Hey — let's build something in 3D. Tell me what it is and where it'll live — a prop for your game, a product shot, something to print — and I'll research it, find real references and measurements, and put a brief on the card for you to question before we touch Blender. Then we build it together, step by step, and I'll talk you through every one."
     : designRoom === 'voice'
     ? "Hey — Design Architect here, on the Open Canvas. What are we voicing? Tell me the script and the kind of voice you want, and I'll narrate it for you."
-    : 'Tell me the shape, the material and your brand colour — I find the shape, direct the art and generate a clean transparent icon.';
+    : designRoom === 'brandkit'
+    ? "Hey — let's build your brand. Tell me what it's for: a game, an app, a website or a business. I'll look into it, then propose the colours, fonts and voice for you to question and agree."
+    : "Hey — Design Architect here, on the Open Canvas. What are we making? Describe the image — subject, style, mood — and I'll compose it and render it right here.";
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
@@ -2282,9 +1436,9 @@ function DesignArchitectDock({ showMessages, onComposerFocus, designRoom = 'icon
                 <p style={{ fontSize: 12, lineHeight: 1.5, color: '#a6adc8', margin: '0 0 14px' }}>{dockGreeting}</p>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {dockStarters.map((s) => (
-                    <button key={s.key} type="button" onClick={() => { setInput(s.prompt ? tt(`${s.key}_p`, s.prompt) : t(`${s.key}_p`)); inputRef.current?.focus(); onComposerFocus(); }}
+                    <button key={s.key} type="button" onClick={() => { setInput(t(`${s.key}_p`)); inputRef.current?.focus(); onComposerFocus(); }}
                       style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '6px 12px', borderRadius: 8, background: 'rgba(26,16,40,0.5)', border: '1px solid color-mix(in srgb, var(--accent) 25%, transparent)', color: '#cdd6f4', cursor: 'pointer' }}>
-                      <span aria-hidden>{s.icon}</span>{s.label ? tt(s.key, s.label) : t(s.key)}
+                      <span aria-hidden>{s.icon}</span>{t(s.labelKey ?? s.key)}
                     </button>
                   ))}
                 </div>

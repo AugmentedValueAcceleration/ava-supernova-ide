@@ -1,15 +1,10 @@
-// ─── Logo pipeline (IDE side) ────────────────────────────────────────────────
+// ─── Ava's bundled fonts (IDE side) ──────────────────────────────────────────
 //
-// The logo lane needs the raw bytes of a bundled wordmark font (opentype parses
-// them for glyph outlines, and we register each as a FontFace so the picker can
-// render every name in its own typeface). In the extension webview that meant a
-// host round-trip (CSP blocks url()/fetch); here in the Tauri app the fonts ship
-// under public/fonts/ and are served same-origin, so a direct fetch is enough —
-// no sidecar handler, no CSP dance. (The old server-vtracer symbol path is gone;
-// marks are constructed, not traced.)
+// Loads a bundled font's bytes so Brand Kits can show each name in its own
+// typeface. In the extension that needs a host round-trip (CSP blocks
+// url()/fetch); here the fonts ship under public/fonts/ and are served
+// same-origin, so a direct fetch is enough.
 
-import * as opentype from 'opentype.js';
-import { parseFont } from './wordmark';
 import { WORDMARK_FONTS } from './fonts';
 
 const bytesCache = new Map<string, Uint8Array>();
@@ -23,18 +18,6 @@ async function loadFontBytes(file: string): Promise<Uint8Array> {
   const bytes = new Uint8Array(await res.arrayBuffer());
   bytesCache.set(file, bytes);
   return bytes;
-}
-
-const fontCache = new Map<string, opentype.Font>();
-
-/** Load a bundled wordmark font by filename as a parsed opentype Font. Cached. */
-export async function loadFont(file: string): Promise<opentype.Font> {
-  const cached = fontCache.get(file);
-  if (cached) return cached;
-  const bytes = await loadFontBytes(file);
-  const font = parseFont(bytes.buffer as ArrayBuffer);
-  fontCache.set(file, font);
-  return font;
 }
 
 const registeredFaces = new Set<string>();
