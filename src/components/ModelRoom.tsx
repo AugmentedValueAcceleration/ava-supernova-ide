@@ -827,8 +827,10 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
   // and proposal. Blender briefs, and GIMP's since 19 Dec 2026 (plan G1).
   const modelBrief = tool === 'blender';
   const picture = brief.fields.find((f) => f.key === 'picture');
-  const rest = picture ? brief.fields.filter((f) => f.key !== 'picture') : brief.fields;
-  const labelOf = (f: { key: string; label: string }) => !modelBrief ? (f.key === 'picture' ? tt('dash.studio.model.field.picture', f.label) : f.label)
+  // What they like in something they named is theirs too, and sits with their picture.
+  const theirs = brief.fields.filter((f) => f.key === 'picture' || f.key === 'inspired_by');
+  const rest = brief.fields.filter((f) => !theirs.includes(f));
+  const labelOf = (f: { key: string; label: string }) => !modelBrief ? (['picture', 'inspired_by', 'style_reading', 'made_yours'].includes(f.key) ? tt(`dash.studio.model.field.${f.key}`, f.label) : f.label)
     : tt(`dash.studio.model.field.${brief.kind === 'character' && (f.key === 'what' || f.key === 'movement') ? `character_${f.key}` : !brief.kind && f.key === 'movement' ? 'movement_any' : f.key}`, f.label);
   const fieldInput = (key: string) => (
     <textarea value={draft[key] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
@@ -866,8 +868,8 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
             {tt('dash.studio.model.stand_in_note', 'Unreal’s {who} is standing in until the character’s body is built. Its animations belong to the character, and come across to it later.').replace('{who}', brief.mannequin === 'manny' ? 'Manny' : 'Quinn')}
           </p>
         )}
-        {picture && (
-          <div style={{ borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent) 30%, transparent)', background: 'color-mix(in srgb, var(--accent) 5%, transparent)', padding: '8px 12px' }}>
+        {theirs.map((picture) => (
+          <div key={picture.key} style={{ borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent) 30%, transparent)', background: 'color-mix(in srgb, var(--accent) 5%, transparent)', padding: '8px 12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <p style={{ fontSize: 10.5, fontWeight: 500, color: '#a6adc8', margin: 0 }}>{labelOf(picture)}</p>
               <span style={{ marginLeft: 'auto', fontSize: 10, color: '#8b8398' }}>
@@ -880,7 +882,7 @@ function BriefCard({ model, tool }: { model: IdeModel; tool: keyof typeof ROOMS 
               </p>
             )}
           </div>
-        )}
+        ))}
         {picture && <p style={{ ...label, marginTop: 4 }}>{tt('dash.studio.model.proposal', 'Ava\u2019s research and proposal')}</p>}
         {rest.map((f) => (
           <div key={f.key}>

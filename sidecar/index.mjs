@@ -1829,7 +1829,7 @@ async function emitImageWork() {
             status: w.brief.status,
             editedByPerson: !!w.brief.editedByPerson,
             reasoning: w.brief.reasoning,
-            fields: core.IMAGE_BRIEF_FIELDS.map(([key, label]) => ({ key, label, value: String(w.brief[key] ?? '') })),
+            fields: core.imageBriefFields(w.brief),
           } : null,
         };
       }),
