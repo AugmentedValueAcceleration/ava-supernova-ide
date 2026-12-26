@@ -1236,7 +1236,7 @@ export function DesignStudio() {
         }
         if (!asset) asset = imageSrc || genResultRef.current || null;
         if (!asset) { reply(false, undefined, 'Nothing on the canvas to assign — design a logo, or make/open an image or icon first, then set it as the logo.'); return; }
-        const target = (typeof args.kit_id === 'string' ? loadKits().find(k => k.id === args.kit_id) : undefined) ?? activeKit();
+        const target = (typeof args.kit_id === 'string' ? loadKits().find(k => k.id === args.kit_id) : undefined) ?? (args.kit as BrandKit | undefined) ?? activeKit();
         upsertKit({ ...target, logo: { ...(target.logo ?? {}), [slot]: asset } });
         reply(true, { name: target.name, slot });
         return;
