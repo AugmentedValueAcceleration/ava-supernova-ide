@@ -100,7 +100,7 @@ export function modelPanelSummary(m: IdeModel | null, gimp = false, work: string
   const waiting = !opt ? '' : opt.picked === undefined
     ? ` · OPTIONS ON THE STAGE waiting for their pick: ${opt.question} (${opt.items.map((o) => `"${o.label}"`).join(', ')})`
     : ` · THEY CHOSE "${opt.items[opt.picked]?.label}", which is the model now; the other versions are still there: ${opt.items.filter((_, i) => i !== opt.picked).map((o) => `"${o.label}"`).join(', ')}`;
-  const finals = m.finals?.length ? ` · marked final: ${groupFinals(m.finals).map(({ item, files }) => files.length > 1 ? `${item.file} (icon, ${files.length} files)` : item.file).join(', ')}` : '';
+  const finals = m.finals?.length ? ` · marked final: ${groupFinals(m.finals).map(({ item, files }) => files.length > 1 ? `${item.file} (${files.length} files: every size or version of it)` : item.file).join(', ')}` : '';
   const designs = (m.versions?.length ?? 0) > 1 ? ` · designs on their tiles: ${m.versions!.map((d, i) => `${String.fromCharCode(65 + i)} = ${d}`).join(', ')}${m.main ? ` · THEIR MAIN DESIGN: ${m.main}` : ''}` : '';
   return `${roster} ${head} · ${status}${art}${finals}${designs}${waiting} · ${b.fields.map((f) => `${f.label}: ${f.value}`).join(' · ')}`;
 }
